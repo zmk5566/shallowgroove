@@ -8,7 +8,7 @@ import {chromium,expect} from '@playwright/test';
 
 const temp=await mkdtemp(join(tmpdir(),'sg-performance-'));
 process.env.SHALLOWGROOVE_DATA_DIR=temp;
-const vite=await createServer({root:new URL('../',import.meta.url).pathname,server:{host:'127.0.0.1',port:0}});
+const vite=await createServer({root:new URL('../',import.meta.url).pathname,server:{host:'127.0.0.1',port:0,watch:null,hmr:false}});
 let browser;
 try{
  await vite.listen();
@@ -19,7 +19,7 @@ try{
  await page.addInitScript(()=>{
   let oscListener;
   window.sgOsc={status:async()=>({endpoints:[{id:'default',name:'Max',enabled:true,port:9000,host:'127.0.0.1'},{id:'pd',name:'Pd',enabled:true,port:9001,host:'127.0.0.1'}]}),onMessages(fn){oscListener=fn;return ()=>{oscListener=undefined;};}};
-  window.testOsc=(args,endpointId='default')=>oscListener(args.map(([address,...values])=>({endpointId,address,args:values,time:Date.now()})));
+  window.testOsc=(args,endpointId='default',times=[])=>oscListener(args.map(([address,...values],i)=>({endpointId,address,args:values,time:times[i]??Date.now()})));
   const inputs=new Map(['keys','unused'].map(id=>{
    const port=Object.assign(new EventTarget(),{id,name:id==='keys'?'Studio Keys':'Unpatched Keys',type:'input',state:'connected',open:async()=>port});
    return [id,port];
@@ -40,10 +40,16 @@ try{
    }
   };
  });
- let command,serial=0,ack,snapshot;
+ let command,serial=0,ack,snapshot,looperCalls=0;
  await page.route('**/api/assistant/**',async route=>{
   const endpoint=new URL(route.request().url()).pathname.split('/').pop();
   if(endpoint==='status')return route.fulfill({json:{configured:true,token:'test'}});
+  if(endpoint==='looper'){
+   looperCalls++;
+   const {beats,bars}=route.request().postDataJSON();
+   const phrase={type:'phrase',phrase:{beats,notes:[{at:0,pitch:48,dur:.25,vel:76}]}};
+   return route.fulfill({contentType:'application/x-ndjson',body:[...Array(bars).fill(phrase),{type:'done'}].map(x=>JSON.stringify(x)).join('\n')});
+  }
   if(endpoint==='turn'){
    snapshot=route.request().postDataJSON().context;
    const events=[{type:'tool',id:String(serial),command},{type:'reply',text:'Performance check '+serial}];
@@ -118,6 +124,101 @@ try{
  assert.deepEqual(inserted.position,{x:74,y:53});
  await run('undo');
  await expect(page.locator('.perf-remap')).toHaveCount(0);
+ // The graph and detached panel follow the same clock. Either view can reset it.
+ await page.getByRole('button',{name:'添加到画布'}).click();
+ await picker.getByRole('searchbox').fill('clock');
+ await picker.getByRole('searchbox').press('Enter');
+ const clock=page.locator('.perf-card.perf-clock');
+ await expect(clock.locator('[data-input="reset"]')).toHaveCount(1);
+ await expect(clock.locator('[data-output]')).toHaveCount(0);
+ const popup=page.waitForEvent('popup');
+ await page.getByRole('button',{name:/演出面板/}).click();
+ const clockPanel=await popup;
+ const clockReset=clockPanel.getByRole('button',{name:'重置到 1.1'});
+ await expect(clockReset).toBeEnabled();
+ await clockReset.click();
+ await expect(clock.getByRole('timer')).toHaveText('1.1');
+ await expect(clock.locator('[data-downbeat=true]')).toBeVisible();
+ await expect(clockPanel.locator('.perf-clock-beats i[data-current=true]')).toHaveCount(1);
+ await expect(clock.getByRole('timer')).not.toHaveText('1.1');
+ const clockId=(await inspect('nodes')).items.find(n=>n.kind==='clock').id;
+ await edit({op:'put_node',node:{id:'clock-command',kind:'osc-input',address:'/clock/reset',argument:0,output:'trigger',name:'Clock reset'}});
+ await edit({op:'put_route',route:{id:'clock-reset',source:'clock-command',target:clockId,input:'reset'}});
+ await expect(clock.getByRole('timer')).not.toHaveText('1.1');
+ await page.evaluate(()=>window.testOsc([['/clock/reset',1]]));
+ await expect(clock.getByRole('timer')).toHaveText('1.1');
+ await edit({op:'remove_node',id:'clock-command'});
+ await expect(clock.locator('[data-input="tap"]')).toHaveCount(1);
+ await edit({op:'put_node',node:{id:'tap-command',kind:'osc-input',address:'/clock/tap',argument:0,output:'trigger',name:'Tap'}});
+ await edit({op:'put_route',route:{id:'clock-tap',source:'tap-command',target:clockId,input:'tap'}});
+ await page.evaluate(()=>{const t=Date.now();window.testOsc(Array(3).fill(['/clock/tap',1]),'default',[t-1500,t-750,t]);});
+ await expect(clock.getByText('80 BPM',{exact:true})).toBeVisible();
+ await expect(clockPanel.getByText('80 BPM',{exact:true})).toBeVisible();
+ await edit({op:'remove_node',id:'tap-command'});
+ const clockDsp=page.getByRole('button',{name:'DSP',exact:true});
+ await clockDsp.click();
+ await expect(clock.getByRole('button',{name:'重置到 1.1'})).toBeDisabled();
+ await expect(clockReset).toBeDisabled();
+ await expect(clockPanel.getByRole('button',{name:'打拍',exact:true})).toBeDisabled();
+ await expect(clock.locator('.perf-clock-beats i[data-current=true]')).toHaveCount(0);
+ await clockDsp.click();
+ const tapButton=clockPanel.getByRole('button',{name:/^打拍/});
+ await tapButton.click();await expect(tapButton).toHaveText('打拍 1/3');
+ await tapButton.press('Space');await expect(tapButton).toHaveText('打拍 2/3');
+ await expect(clock.getByRole('button',{name:'打拍 2/3'})).toBeVisible();
+ await clockPanel.close();
+ await edit({op:'remove_node',id:clockId});
+ // Both AI modules start disarmed and expose separate MIDI and expression ports.
+ for(const kind of ['ai-accompaniment','ai-call-response']){
+  await page.getByRole('button',{name:'添加到画布'}).click();
+  await picker.getByRole('searchbox').fill(kind);
+  await picker.getByRole('searchbox').press('Enter');
+  const card=page.locator('.perf-'+kind);
+  await expect(card.getByRole('button',{name:'AI OFF',exact:true})).toHaveAttribute('aria-pressed','false');
+  await expect(card.locator('[data-output]')).toHaveCount(2);
+  await expect(card.locator('[data-input="midi"]')).toHaveCount(1);
+  await expect(card.locator('[data-input="expression"]')).toHaveCount(1);
+  await card.getByText('编辑演奏提示',{exact:true}).click();
+  await card.getByLabel('演奏提示',{exact:true}).fill('Sparse bass');
+  await card.getByLabel('演奏提示',{exact:true}).press('Tab');
+  const node=(await inspect('nodes')).items.find(n=>n.kind===kind);
+  assert.equal(node.context,'Sparse bass');
+  if(kind==='ai-call-response'){
+   await card.getByText('轮奏长度与量化',{exact:true}).click();
+   const human=card.getByLabel('我演奏（小节）'),reply=card.getByLabel('AI 回应（小节）');
+   await expect(human).toHaveValue('1');await human.fill('3');await human.press('Enter');
+   await expect(reply).toHaveValue('1');await reply.fill('2');await reply.press('Enter');
+   await card.getByLabel('输入量化').selectOption('1/8T');
+   const updated=(await inspect('nodes')).items.find(n=>n.id===node.id);
+   assert.deepEqual([updated.humanBars,updated.replyBars,updated.quantize],[3,2,'1/8T']);
+  }
+  assert.equal(Object.hasOwn(node,'on'),false);
+  const initialCalls=looperCalls;
+  await card.getByRole('button',{name:'AI OFF'}).click();
+  await expect(card.getByRole('button',{name:'AI ON'})).toBeEnabled();
+  if(kind==='ai-accompaniment'){
+   await expect.poll(()=>looperCalls).toBeGreaterThan(initialCalls);
+   await card.getByText('最近一次请求',{exact:true}).click();
+   await expect(card.locator('pre')).toContainText('Sparse bass');
+   await card.getByRole('button',{name:'锁定乐句'}).click();
+   await expect(card.getByRole('status')).toContainText('本地循环 · 零请求');
+  }else{
+   await card.getByRole('button',{name:'跳过乐句'}).click();
+   assert.equal(looperCalls,initialCalls);
+  }
+  await page.getByRole('button',{name:'DSP',exact:true}).click();
+  await expect(card.getByRole('button',{name:'AI OFF'})).toBeDisabled();
+  if(kind==='ai-accompaniment')await expect(card.locator('pre')).toContainText('Sparse bass');
+  const popped=page.waitForEvent('popup');
+  await page.getByRole('button',{name:/演出面板/}).click();
+  const panel=await popped;
+  await expect(panel.getByRole('button',{name:'AI OFF'})).toBeDisabled();
+  await expect(panel.getByRole('button',{name:kind==='ai-accompaniment'?'锁定乐句':'跳过乐句'})).toBeDisabled();
+  await panel.close();
+  await page.getByRole('button',{name:'DSP',exact:true}).click();
+  await edit({op:'remove_node',id:node.id});
+ }
+
  await page.getByRole('button',{name:'添加到画布'}).click();
  await picker.getByRole('button',{name:/^输入/}).click();
  await expect(picker.getByRole('button',{name:/HexBlocks/})).toBeDisabled();
@@ -208,7 +309,7 @@ try{
  await expect(picker.locator('.perf-node-list button')).toHaveCount(1);
  await expect(picker.locator('.perf-node-list button')).toContainText('消息输入');
  await search.fill('CC');
- await expect(picker.locator('.perf-node-list button')).toContainText('控制器输入');
+ await expect(picker.getByRole('button',{name:/控制器输入/})).toBeVisible();
  await search.fill('');
  await picker.locator('.perf-node-back').click();
  await picker.getByRole('button',{name:/^MIDI/}).click();
@@ -221,6 +322,45 @@ try{
  const note={id:'note',kind:'note',name:'Tone',pitch:60,velocity:88,lengthMs:50};
  for(const node of [pulse,note,{id:'synth',kind:'effect',name:'Instrument',trackId:instrument.trackId,device:'instrument'}])await edit({op:'put_node',node});
  const route=(id,source,target,input)=>edit({op:'put_route',route:{id,source,target,input}});
+ // A visible virtual keyboard plays the worklet and mirrors incoming notes in both windows.
+ await page.getByRole('button',{name:'添加到画布'}).click();
+ await picker.getByRole('searchbox').fill('keyboard');await picker.getByRole('searchbox').press('Enter');
+ const virtual=(await inspect('nodes')).items.find(n=>n.kind==='keyboard');
+ assert.ok(virtual);
+ await route('virtual-out',virtual.id,'synth','midi');
+ await route('virtual-in',keyboard.id,virtual.id,'midi');
+ const keysCard=page.locator('.perf-card.perf-keyboard');
+ const panelOpened=page.waitForEvent('popup');
+ await page.getByRole('button',{name:/演出面板/}).click();
+ const keysPopup=await panelOpened;
+ const keysTile=keysPopup.locator('[data-node="'+virtual.id+'"]');
+ const pianoKey=(scope,pitch)=>scope.locator('[data-note="'+pitch+'"]');
+ const capture=keysTile.locator('button[aria-pressed]:not([data-note])').first();
+ await expect(capture).toHaveAttribute('aria-pressed','false');
+ await capture.click();
+ await page.evaluate(()=>{window.workletMidi.length=0;});
+ await keysPopup.keyboard.down('a');await keysPopup.keyboard.down('d');
+ for(const scope of [keysTile,keysCard]){
+  await expect(pianoKey(scope,60)).toHaveAttribute('aria-pressed','true');
+  await expect(pianoKey(scope,64)).toHaveAttribute('aria-pressed','true');
+ }
+ await keysPopup.keyboard.up('a');await keysPopup.keyboard.up('d');
+ await expect.poll(()=>page.evaluate(()=>window.workletMidi.map(({data})=>[data[0]>>4,data[1]]))).toEqual([[9,60],[9,64],[8,60],[8,64]]);
+ await keysPopup.keyboard.down('s');
+ await keysPopup.evaluate(()=>window.dispatchEvent(new Event('blur')));
+ await expect(pianoKey(keysCard,62)).toHaveAttribute('aria-pressed','false');
+ await keysPopup.keyboard.up('s');
+ await page.getByLabel('Message assistant').fill('');
+ await page.getByLabel('Message assistant').press('a');
+ await expect(page.getByLabel('Message assistant')).toHaveValue('a');
+ await expect(pianoKey(keysCard,60)).toHaveAttribute('aria-pressed','false');
+ await page.getByLabel('Message assistant').fill('');
+ await page.evaluate(()=>window.sendTestMidi('keys',[0x90,67,88]));
+ await expect(pianoKey(keysTile,67)).toHaveAttribute('aria-pressed','true');
+ await page.evaluate(()=>window.sendTestMidi('keys',[0x80,67,0]));
+ await expect(pianoKey(keysTile,67)).toHaveAttribute('aria-pressed','false');
+ await keysPopup.close();
+ await edit({op:'remove_node',id:virtual.id});
  const inputRow=(id,input)=>page.locator('.perf-input-row').filter({has:page.locator('[data-perf-port="'+id+'"][data-input="'+input+'"]')});
  const division=inputRow('pulse','interval').getByRole('slider');
  await division.press('ArrowRight');await division.press('ArrowRight');

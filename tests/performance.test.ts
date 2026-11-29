@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createRequire} from 'node:module';
 import {zipSync,strToU8} from 'fflate';
-import {midiControlKey,updateMidiControlValues,canRoutePerformance,evaluateRemaps,retriggerDivisions,editPerformance,emptyPerformance,mapPerformanceValue,validatePerformance,type PerformanceGraph,type PerformanceLink} from '../src/model/performance.ts';
+import {panelTiles,isPerformanceUnitSource,midiControlKey,updateMidiControlValues,canRoutePerformance,evaluateRemaps,retriggerDivisions,editPerformance,emptyPerformance,mapPerformanceValue,validatePerformance,type PerformanceGraph,type PerformanceLink} from '../src/model/performance.ts';
 import {emptyProject,readDocument,unzipDocument,zipDocument} from '../src/model/project-files.ts';
 import {History,packFile,type Session} from '../src/model/session.ts';
 
@@ -157,6 +157,12 @@ test('graph, canvas state and workspace view survive packed sessions, history an
  saved=editPerformance(saved,{op:'put_node',node:{id:'rate',kind:'remap',name:'Rate',inMin:0,inMax:1,outMin:750,outMax:50}});
  saved=editPerformance(saved,{op:'put_route',route:{id:'range-input',source:'hand',target:'rate',input:'value'}});
  saved=editPerformance(saved,{op:'put_route',route:{id:'rate-input',source:'rate',target:'pulse',input:'interval'}});
+ saved=editPerformance(saved,{op:'put_node',node:{id:'piano',kind:'keyboard',octave:2,velocity:110,name:'Performance keys'}});
+ saved=editPerformance(saved,{op:'put_route',route:{id:'piano-out',source:'piano',target:'voice',input:'midi'}});
+ saved=editPerformance(saved,{op:'set_panel_tile',id:'hand',visible:false,x:50,y:60,width:360,height:290});
+ assert.deepEqual(saved.layout.hand,graph.layout.hand);
+ assert.deepEqual(editPerformance(saved,{op:'remove_node',id:'hand'}).panel,{});
+ assert.throws(()=>editPerformance(saved,{op:'set_panel_tile',id:'missing',visible:true,x:0,y:0,width:320,height:224}));
  const current={...old,project:{...old.project,performance:saved}};
  const history=new History();history.push(old,current,'Live mapping','user');
  const visual={mode:'stack',selectedNode:'hand',x:32,y:73};
@@ -256,4 +262,129 @@ test('mixed numeric DAG quantizes raw pitches and remembers threshold hysteresis
  assert.throws(()=>editPerformance(g,{op:'put_route',route:{id:'other',source:'h',target:'tone',input:'gate'}}));
  assert.throws(()=>editPerformance(g,{op:'put_route',route:{id:'bad',source:'q',target:'tone',input:'trigger'}}));
  assert.throws(()=>editPerformance(g,{op:'put_node',node:{...scale,root:12}}));
+});
+
+test('a manual switch drives displays and a wired switch restores its manual state after disconnect',()=>{
+ const graph:PerformanceGraph={nodes:[{id:'s',name:'Switch',kind:'switch',manualValue:0},{id:'k',name:'Knob',kind:'knob',value:.8}],links:[],routes:[],layout:{}};
+ const plot=editPerformance(graph,{op:'attach_display',node:{id:'p',name:'Plot',kind:'trend',channels:[{label:'Knob',slot:0}],seconds:30},route:{id:'w',source:'s',target:'p',input:'ch1'},position:{x:22,y:33}});
+ const driven=editPerformance(plot,{op:'put_route',route:{id:'control',source:'k',target:'s',input:'value'}});
+ const values:Record<string,number>={k:.8};evaluateRemaps(driven,values);assert.equal(values.s,1);
+ validatePerformance(JSON.parse(JSON.stringify(driven)));
+ assert.throws(()=>editPerformance(driven,{op:'put_route',route:{id:'cycle',source:'s',target:'s',input:'value'}}));
+ assert.throws(()=>editPerformance(driven,{op:'put_route',route:{id:'bad',source:'k',target:'p',input:'ch2'}}));
+ evaluateRemaps(editPerformance(driven,{op:'remove_route',id:'control'}),values);assert.equal(values.s,0);
+});
+
+test('native audio routes support parallel dry and processed monitoring and analysis',()=>{
+ const mic={id:'mic',kind:'audio-input',name:'Input'} as const;
+ const out={id:'out',kind:'audio-output',name:'Output'} as const;
+ const env={id:'env',kind:'envelope',name:'Envelope'} as const;
+ const hz={id:'hz',kind:'spectral-centroid',name:'Centroid'} as const;
+ const knob={id:'k',kind:'knob',name:'Knob',value:.25} as const;
+ const fx=graph.nodes[1],second={...fx,id:'second',device:'second-fx'};
+ const g:PerformanceGraph={nodes:[mic,out,env,hz,knob,fx,second],links:[{...link,source:knob.id}],layout:{},
+  routes:[...[out,env,hz,fx].map(n=>({id:'mic-'+n.id,source:mic.id,target:n.id,input:'audio' as const})),
+   {id:'processed',source:fx.id,target:out.id,input:'audio'},{id:'level',source:env.id,target:knob.id,input:'value'}]};
+ validatePerformance(g);
+ for(const [a,b] of [[mic,knob],[out,fx],[fx,second],[fx,env],[mic,second],[second,out],[knob,env]]){
+  assert.equal(canRoutePerformance(a,b,'audio',g),false);
+  assert.throws(()=>editPerformance(g,{op:'put_route',route:{id:'invalid',source:a.id,target:b.id,input:'audio'}}));
+ }
+ for(const n of [{...fx,device:'instrument'},{...fx,trackId:'master'},{...fx,trackId:'reverb'},{...fx,device:'mixer'}])assert.equal(canRoutePerformance(mic,n,'audio'),false);
+ assert.throws(()=>editPerformance(g,{op:'put_route',route:{id:'duplicate',source:fx.id,target:out.id,input:'audio'}}));
+ for(const n of [mic,out,env,hz])assert.throws(()=>editPerformance(g,{op:'put_node',node:{...n,id:'other'}}));
+ for(const n of [{...env,attackMs:0},{...env,releaseMs:2001},{...hz,windowSize:1023}])assert.throws(()=>editPerformance(g,{op:'put_node',node:n}));
+ const values:Record<string,number>={env:.6};
+ evaluateRemaps(g,values);assert.equal(values.k,.6);
+ delete values.env;evaluateRemaps(g,values);assert.equal(values.k,undefined);
+ evaluateRemaps(editPerformance(g,{op:'remove_route',id:'level'}),values);assert.equal(values.k,.25);
+ assert.throws(()=>editPerformance(g,{op:'put_route',route:{id:'self',source:'k',target:'k',input:'value'}}));
+});
+
+
+test('AI loopers separate MIDI from normalized expression and keep live controls out of saved graphs',()=>{
+ const accompaniment={id:'comp',kind:'ai-accompaniment' as const,name:'Bass',context:'Short sparse notes',velocityScale:1.4};
+ const response={id:'reply',kind:'ai-call-response' as const,name:'Answer',context:''};
+ const mod={id:'mod',kind:'knob' as const,name:'Modulation'};
+ const g:PerformanceGraph={...routed,nodes:[...routed.nodes,accompaniment,response,mod],links:[{...link,source:'comp'}],routes:[
+  ...routed.routes!,{id:'comp-in',source:'key',target:'comp',input:'midi'},
+  {id:'response-in',source:'tone',target:'reply',input:'midi'},
+  {id:'out',source:'reply',target:'voice',input:'midi'},
+  {id:'expr',source:'hand',target:'comp',input:'expression'},
+  {id:'modulation',source:'reply',target:'mod',input:'value'}
+ ]};
+ validatePerformance(g);
+ for(const quantize of ['1/16','1/8T','off'] as const){
+  const edited=editPerformance(g,{op:'put_node',node:{...response,humanBars:3,replyBars:16,quantize}});
+  const restored=JSON.parse(JSON.stringify(edited));
+  validatePerformance(restored);
+  assert.equal(restored.nodes.find((n:PerformanceGraph['nodes'][number])=>n.id===response.id).humanBars,3);
+ }
+ for(const extra of [{humanBars:0},{humanBars:1.5},{replyBars:17},{replyBars:null},{quantize:'1/2'}]){
+  assert.throws(()=>validatePerformance({...g,nodes:g.nodes.map(n=>n===response?{...n,...extra}:n)}));
+ }
+ assert.throws(()=>validatePerformance({...g,nodes:g.nodes.map(n=>n===accompaniment?{...n,humanBars:2}:n)}));
+ assert.equal(isPerformanceUnitSource(accompaniment),false);
+ assert.equal(panelTiles(g.nodes).get(response.id)?.visible,true);
+ for(const extra of [{on:true},{enabled:true},{locked:true},{status:'playing'},{preview:'request'},{velocityScale:-1},{velocityScale:2.01},{context:undefined}]){
+  assert.throws(()=>validatePerformance({...g,nodes:g.nodes.map(n=>n===accompaniment?{...n,...extra}:n)}));
+ }
+ const note=g.nodes.find(n=>n.kind==='note')!;
+ for(const field of [true,false])validatePerformance({...g,nodes:g.nodes.map(n=>n===note?{...n,followPitchWhileHeld:field}:n)});
+ assert.throws(()=>validatePerformance({...g,nodes:g.nodes.map(n=>n===note?{...n,followPitchWhileHeld:'yes'}:n)}));
+ for(const route of [
+  {source:'reply',target:'comp',input:'midi'}, {source:'hand',target:'comp',input:'midi'},
+  {source:'key',target:'comp',input:'expression'},{source:'comp',target:'filter',input:'midi'},
+  {source:'reply',target:'reply',input:'expression'},{source:'mod',target:'tone',input:'velocity'}
+ ] as const){
+  assert.equal(canRoutePerformance(g.nodes.find(n=>n.id===route.source)!,g.nodes.find(n=>n.id===route.target)!,route.input,g),false);
+  assert.throws(()=>editPerformance(g,{op:'put_route',route:{id:'bad',...route}}));
+ }
+ const restored=editPerformance(g,{op:'remove_node',id:'comp'});
+ assert.ok(!restored.routes!.some(r=>r.target==='comp'||r.source==='comp'));
+ assert.equal(restored.links.length,0);
+});
+
+test('Clock is a visible singleton with one reset input and no signal output',()=>{
+ const clock={id:'clock',kind:'clock',name:'Performance clock'} as const;
+ const controls:PerformanceGraph['nodes']=[
+  {id:'button',kind:'switch',name:'Button',manualValue:0},
+  {id:'threshold',kind:'threshold',name:'Pressure threshold',low:.3,high:.6,manualValue:0},
+  {id:'knob',kind:'knob',name:'Knob'},
+  {id:'cc',kind:'midi-control',name:'Pedal',midiDeviceId:'device',message:'cc',controller:64},
+  {id:'osc-value',kind:'osc-input',name:'Value',address:'/pedal',argument:0,output:'value'},
+  {id:'osc-trigger',kind:'osc-input',name:'Pulse',address:'/reset',argument:0,output:'trigger'}
+ ];
+ const g:PerformanceGraph={...routed,nodes:[...routed.nodes,...controls,clock]};
+ assert.equal(panelTiles(g.nodes).get(clock.id)?.visible,true);
+ const route={id:'reset-clock',source:'hand',target:clock.id,input:'reset'} as const;
+ const wired=editPerformance(g,{op:'put_route',route});
+ for(const source of ['pulse',...controls.map(n=>n.id)])editPerformance(wired,{op:'put_route',route:{...route,source}});
+ assert.throws(()=>editPerformance(wired,{op:'put_route',route:{...route,id:'second',source:'pulse'}}));
+ assert.throws(()=>editPerformance(wired,{op:'put_node',node:{...clock,id:'clock2'}}));
+ assert.throws(()=>editPerformance(wired,{op:'put_node',node:{...clock,value:1}}));
+ for(const change of [{source:'tone'},{source:'key'},{source:'clock',target:'tone',input:'trigger'},{input:'bpm'},{target:'tone'}] as const){
+  assert.throws(()=>editPerformance(wired,{op:'put_route',route:{...route,...change}}));
+ }
+ assert.throws(()=>editPerformance(wired,{op:'put_link',link:{...link,source:'clock'}}));
+ assert.deepEqual(editPerformance(wired,{op:'remove_node',id:clock.id}).routes,routed.routes);
+});
+
+test('virtual keyboards merge MIDI inputs, pass thru and reject feedback',()=>{
+ const keys={kind:'keyboard',id:'keys',name:'Lead'} as const;
+ const monitor={...keys,id:'monitor'};
+ const ai={id:'ai',kind:'ai-call-response',name:'Response',context:''} as const;
+ const nodes=[...routed.nodes,keys,monitor,ai];
+ let graph:PerformanceGraph={...routed,nodes};
+ for(const [source,target] of [['key','keys'],['tone','keys'],['keys','voice'],['keys','ai'],['ai','monitor'],['monitor','voice'],['keys','monitor']]){
+  graph=editPerformance(graph,{op:'put_route',route:{id:source+'-'+target,source,target,input:'midi'}});
+ }
+ assert.equal(panelTiles(nodes).get(keys.id)?.visible,true);
+ for(const [source,target] of [[keys,keys],[monitor,keys],[ai,keys],[monitor,ai]]){
+  assert.equal(canRoutePerformance(source,target,'midi',graph),false);
+  assert.throws(()=>editPerformance(graph,{op:'put_route',route:{id:'bad',source:source.id,target:target.id,input:'midi'}}));
+ }
+ for(const extra of [{armed:true},{octave:-6},{octave:5},{octave:1.5},{octave:null},{velocity:0},{velocity:128}]){
+  assert.throws(()=>validatePerformance({...graph,nodes:[...nodes,{...keys,id:'third',...extra}]}));
+ }
 });

@@ -1,5 +1,10 @@
-import {useLayoutEffect,useRef,useState,type PointerEvent,type ReactNode} from 'react';
-import {canRoutePerformance,defaultPerformancePosition,isPerformanceNumericSource,isPerformanceUnitSource,retriggerDivisions,type PerformanceEdit,type PerformanceGraph,type PerformanceLink,type PerformanceNode,type PerformanceRoute} from '../model/performance.ts';
+import {PerformanceKeyboard,type PerformanceKeyboards} from './PerformanceKeyboard';
+import {PerformanceClock,type PerformanceClockReading} from './PerformanceClock';
+import {PerformancePanel} from './PerformancePanel';
+import {useEffectEvent,useId,useLayoutEffect,useRef,useState,type PointerEvent,type ReactNode} from 'react';
+import {initialPosition,keyboardCardSize,looperBarLimit,isLooperNode,looperKinds,audioNodeKinds,centroidWindowSizes,envelopeDefaults,supportsAudioEffect,canRoutePerformance,defaultPerformancePosition,isPerformanceNumericSource,isPerformanceUnitSource,retriggerDivisions,type LooperNode,type PerformanceEdit,type PerformanceGraph,type PerformanceLink,type PerformanceNode,type PerformanceRoute} from '../model/performance.ts';
+import {DisplaySettings,PerformanceDisplay} from './PerformanceDisplay';
+import {displayInput,oscSignalKey,matrixMinSize,type MatrixSize} from '../model/performance.ts';
 import {OscBinding,OscEndpointName,SignalMonitor} from './SignalMonitor';
 import type {PerformanceSignals} from '../hardware/performance-signals';
 import {PerformanceLearn} from './PerformanceLearn';
@@ -12,10 +17,18 @@ type SensorRef={uid:string;channel:number;name:string;moduleName?:string;message
 const sensorKey=(uid:string,channel:number)=>JSON.stringify([uid,channel]);
 type Mode='graph'|'stack';
 type Point={x:number;y:number};
-type Visual={mode:Mode;selectedNode:string|null;viewport:Point & {width:number;height:number}};
-const twoOutputs=(n:PerformanceNode)=>n.kind==='threshold'||(n.kind==='osc-input'&&n.output==='value');
+type Visual={zoom:number;mode:Mode;selectedNode:string|null;viewport:Point & {width:number;height:number}};
+const twoOutputs=(n:PerformanceNode)=>isLooperNode(n)||n.kind==='threshold'||(n.kind==='osc-input'&&n.output==='value');
+function usesSecondOutput(node:PerformanceNode,input?:PerformanceRoute['input']){
+  return isLooperNode(node)?input!=='midi':input==='trigger'||input==='frame'||((input==='reset'||input==='tap')&&node.kind==='threshold');
+}
 type Props={
-  bpm:number;onSetBpm:(bpm:number)=>void;
+  keyboards:PerformanceKeyboards;
+  looperStates?:Record<string,{on:boolean;status:string;preview:string;locked:boolean;error?:string;requesting?:boolean;bufferedBars?:number;countRemaining?:number}>;
+  onLooperAction?:(id:string,action:'toggle'|'lock'|'skip')=>void;
+  looperDsp?:boolean;
+  readPerformanceClock?:()=>PerformanceClockReading; onClockReset?:()=>void; onClockTap?:(at?:number)=>void;
+  nativeAudio?:boolean; bpm:number;onSetBpm:(bpm:number)=>void;
   signals:PerformanceSignals;graph:PerformanceGraph; zh:boolean; devices:Device[];
   sensors:SensorRef[]; savedSensors?:{uid:string;channel:number}[]; values:Record<string,number>;
   onEdit:(edit:PerformanceEdit)=>void; onInput:(id:string,value:number)=>void;
@@ -23,7 +36,7 @@ type Props={
   onParameter:(trackId:string,device:string,address:string,value:number)=>void; onTrigger:(id:string)=>void;
   onSelectEffect:(trackId:string,device:string)=>void;
   onOpenEffect:(trackId:string,device:string)=>void;
-  onVisualContext?:(context:Visual)=>void; initialVisual?:Point & {mode:Mode;selectedNode:string|null};
+  onVisualContext?:(context:Visual)=>void; initialVisual?:Point & {zoom?:number;mode:Mode;selectedNode:string|null};
 };
 const width=192,portY=62,firstParameterY=62,parameterStep=24;
 type RouteInput=PerformanceRoute['input'];
@@ -68,16 +81,31 @@ function LinkEditor({link,params,zh,onEdit,close,direct}:{direct:boolean;link:Pe
 
 type NumberSettingProps={
   label:string;value:number|undefined;inline?:boolean;min?:number;max?:number;step?:number|'any';
-  accept?:(value:number)=>boolean;onCommit:(value:number)=>void;
+  list?:string;accept?:(value:number)=>boolean;onCommit:(value:number)=>void;
 };
-function NumberSetting({label,value,inline=false,min,max,step='any',accept,onCommit}:NumberSettingProps){
-  const field=<input key={value} aria-label={label} data-manual={inline||undefined} type="number" min={min} max={max} step={step} defaultValue={value??''} placeholder={value===undefined?'—':undefined}
+function NumberSetting({label,value,inline=false,min,max,step='any',list,accept,onCommit}:NumberSettingProps){
+  const field=<input key={value} aria-label={label} data-manual={inline||undefined} type="number" list={list} min={min} max={max} step={step} defaultValue={value??''} placeholder={value===undefined?'—':undefined}
     onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}} onBlur={e=>{
       const field=e.currentTarget,next=field.valueAsNumber;
       if(!Number.isFinite(next)||!field.validity.valid||(accept&&!accept(next))){field.value=value===undefined?'':String(value);return;}
       if(next!==value)onCommit(next);
     }}/>;
   return inline?field:<label>{label}{field}</label>;
+}
+function ResponseTimingSettings({node,zh,onEdit}:{node:Extract<LooperNode,{kind:'ai-call-response'}>;zh:boolean;onEdit:Props['onEdit']}){
+  const choices=useId();
+  const change=(patch:Partial<Pick<typeof node,'humanBars'|'replyBars'|'quantize'>>)=>onEdit({op:'put_node',node:{...node,...patch}});
+  return <details>
+    <summary>{zh?'轮奏长度与量化':'Turn lengths & quantization'}</summary>
+    <div className="perf-editor perf-settings">
+      <NumberSetting label={zh?'我演奏（小节）':'Human call (bars)'} value={node.humanBars??1} list={choices} min={1} max={looperBarLimit} step={1} onCommit={humanBars=>change({humanBars})}/>
+      <NumberSetting label={zh?'AI 回应（小节）':'AI reply (bars)'} value={node.replyBars??1} list={choices} min={1} max={looperBarLimit} step={1} onCommit={replyBars=>change({replyBars})}/>
+      <datalist id={choices}>{[1,2,4,8].map(bars=><option key={bars} value={bars}/>)}</datalist>
+      <label>{zh?'输入量化':'Input quantization'}<select value={node.quantize??'1/16'} onChange={e=>change({quantize:e.target.value as typeof node.quantize})}>
+        <option value="1/16">1/16</option><option value="1/8T">{zh?'1/8 三连音':'1/8 triplet'}</option><option value="off">{zh?'关闭':'Off'}</option>
+      </select></label>
+    </div>
+  </details>;
 }
 const pitches=['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'];
 function scaleNames(t:(en:string,cn:string)=>string){
@@ -120,6 +148,17 @@ function SensorBinding({node,inventory,zh,onEdit}:{node:PerformanceNode;inventor
 function NodeSettings({node,signals,zh,midiInputs,onEnableMidi,onEdit,directPitch}:Pick<Props,'signals'|'zh'|'midiInputs'|'onEnableMidi'|'onEdit'>&{node:PerformanceNode;directPitch:boolean}){
   const t=(en:string,cn:string)=>zh?cn:en;
   const change=(updated:PerformanceNode)=>onEdit({op:'put_node',node:updated});
+  if(isLooperNode(node))return <div className="perf-editor perf-settings">
+    <label>{t('Musical direction','演奏提示')}<textarea key={node.context} maxLength={4000} rows={4} defaultValue={node.context}
+      placeholder={t('e.g. Sparse bass, leave space after each phrase','例如：低音稀疏，每句之后留白')}
+      onBlur={e=>{if(e.target.value!==node.context)change({...node,context:e.target.value});}}/></label>
+    <NumberSetting label={t('Velocity multiplier','力度倍率')} value={node.velocityScale??1} min={0} max={2} onCommit={v=>change({...node,velocityScale:v})}/>
+  </div>;
+  if(node.kind==='envelope')return <div className="perf-editor perf-settings">{(['attackMs','releaseMs'] as const).map(key=>
+    <NumberSetting key={key} label={key==='attackMs'?t('Attack (ms)','起音（毫秒）'):t('Release (ms)','释放（毫秒）')}
+      min={1} max={2000} value={node[key]??envelopeDefaults[key]} onCommit={v=>change({...node,[key]:v})}/>)}</div>;
+  if(node.kind==='spectral-centroid')return <label>{t('FFT window (samples)','FFT 窗长（采样点）')}<select value={node.windowSize??2048}
+    onChange={e=>change({...node,windowSize:Number(e.target.value)})}>{centroidWindowSizes.map(size=><option key={size}>{size}</option>)}</select></label>;
   if(node.kind==='osc-input')return <OscBinding signals={signals} key={JSON.stringify([node.id,node.endpointId,node.address,node.argument])} node={node} t={t} onSave={change}/>;
   if(node.kind==='scale')return <div className="perf-editor perf-settings"><label>{t('Root','主音')}<select aria-label={t('Root','主音')} value={node.root} onChange={e=>change({...node,root:Number(e.target.value)})}>
     {pitches.map((n,i)=><option key={n} value={i}>{n}</option>)}</select></label>
@@ -143,10 +182,10 @@ function NodeSettings({node,signals,zh,midiInputs,onEnableMidi,onEdit,directPitc
   </div>;
 }
 
-export function PerformanceView({bpm,onSetBpm,signals,graph,zh,devices,sensors,savedSensors,values,midiInputs,onRefreshMidi,onEnableMidi,onEdit,onInput,onParameter,onTrigger,onSelectEffect,onOpenEffect,onVisualContext,initialVisual}:Props){
+export function PerformanceView({keyboards,readPerformanceClock,onClockReset,onClockTap,looperStates,onLooperAction,looperDsp=false,nativeAudio=false,bpm,onSetBpm,signals,graph,zh,devices,sensors,savedSensors,values,midiInputs,onRefreshMidi,onEnableMidi,onEdit,onInput,onParameter,onTrigger,onSelectEffect,onOpenEffect,onVisualContext,initialVisual}:Props){
   const [learnOpen,setLearnOpen]=useState(false);
   function openLearn(){setLearnOpen(true);onRefreshMidi();}
-  const [picker,setPicker]=useState<{anchor:Point;position:Point}|null>(null);
+  const [picker,setPicker]=useState<{anchor:Point;position:Point;source?:string;autoPlace?:boolean}|null>(null);
   const oscPosition=useRef<Point|undefined>(undefined);
   const [oscDraft,setOscDraft]=useState<Extract<PerformanceNode,{kind:'osc-input'}>|null>(null);
   const [pending,setPending]=useState<OutputPort|null>(null);
@@ -158,6 +197,34 @@ export function PerformanceView({bpm,onSetBpm,signals,graph,zh,devices,sensors,s
   const origin=useRef<{id:string;pos:Point;pointer:Point}|null>(null);
   const panel=useRef<HTMLElement>(null);
   const view=useRef<HTMLDivElement>(null);
+  const [mappings,setMappings]=useState(()=>localStorage.getItem('shallowgroove.performance.mappings')!=='hidden');
+  const [zoom,setZoom]=useState(initialVisual?.zoom??1);
+  const anchor=useRef<{world:Point;screen:Point}|null>(null);
+  function zoomTo(next:number,screen?:Point){
+    const el=view.current;if(!el)return;
+    next=Math.max(.25,Math.min(3,Math.round(next*1000)/1000));if(next===zoom)return;
+    const point=screen??{x:el.clientWidth/2,y:el.clientHeight/2};
+    anchor.current={screen:point,world:{x:(el.scrollLeft+point.x)/zoom,y:(el.scrollTop+point.y)/zoom}};
+    setZoom(next);
+  }
+  const wheelZoom=useEffectEvent((e:WheelEvent)=>{
+    if(!e.ctrlKey&&!e.metaKey)return;
+    e.preventDefault();
+    const el=view.current!,r=el.getBoundingClientRect();
+    const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?el.clientHeight:1);
+    zoomTo(zoom*Math.exp(-Math.max(-160,Math.min(160,delta))*.008),{x:e.clientX-r.left,y:e.clientY-r.top});
+  });
+  useLayoutEffect(()=>{
+    const el=view.current!;
+    const wheel=(e:WheelEvent)=>wheelZoom(e);
+    el.addEventListener('wheel',wheel,{passive:false});
+    return ()=>el.removeEventListener('wheel',wheel);
+  },[]);
+  useLayoutEffect(()=>{
+    const a=anchor.current;
+    if(a)view.current?.scrollTo(a.world.x*zoom-a.screen.x,a.world.y*zoom-a.screen.y);
+    anchor.current=null;
+  },[zoom]);
   const initial=useRef(initialVisual);
   const emit=useRef(onVisualContext);
   emit.current=onVisualContext;
@@ -165,47 +232,67 @@ export function PerformanceView({bpm,onSetBpm,signals,graph,zh,devices,sensors,s
   const selection=getNode(selected);
   const selectedNode=selection?.id??null;
   useLayoutEffect(()=>{
-    if(initial.current&&view.current){view.current.scrollTo(initial.current.x,initial.current.y);initial.current=undefined;}
+    if(initial.current&&view.current){view.current.scrollTo(initial.current.x*(initial.current.zoom??1),initial.current.y*(initial.current.zoom??1));initial.current=undefined;}
   },[]);
   useLayoutEffect(()=>{
     const el=view.current;if(!el)return;
-    const publish=()=>emit.current?.({mode,selectedNode,viewport:{x:el.scrollLeft,y:el.scrollTop,width:el.clientWidth,height:el.clientHeight}});
+    const publish=()=>emit.current?.({mode,zoom,selectedNode,viewport:{x:el.scrollLeft/zoom,y:el.scrollTop/zoom,width:el.clientWidth/zoom,height:el.clientHeight/zoom}});
     publish();const observer=new ResizeObserver(publish);observer.observe(el);
     el.addEventListener('scroll',publish);
     return ()=>{observer.disconnect();el.removeEventListener('scroll',publish);};
-  },[mode,selectedNode]);
+  },[mode,zoom,selectedNode]);
   const t=(en:string,cn:string)=>zh?cn:en;
   const kind=(k:PerformanceNode['kind'])=>({
+    'ai-accompaniment':t('AI accompaniment','AI 伴奏'),'ai-call-response':t('AI call and response','AI 乐句应答'),
+    'audio-input':t('Audio input','音频输入'),'audio-output':t('Audio output','音频输出'),
+    envelope:t('Envelope follower','包络跟随器'),'spectral-centroid':t('Spectral centroid','频谱质心'),
     'midi-control':t('MIDI control','MIDI 控制器'),threshold:t('Threshold / Gate','阈值 / 门控'),scale:t('Scale','音阶'),
-    knob:t('Virtual knob','虚拟旋钮'),sensor:t('HexBlocks sensor','HexBlocks 传感器'),effect:t('Device','设备'),
-    'set-bpm':t('Set BPM','设置 BPM'),'osc-input':t('OSC input','OSC 输入'),'midi-input':t('MIDI input','MIDI 输入'),note:t('Note','音符'),retrigger:t('Retrigger','重复触发'),remap:t('Remap','数值映射')
+    switch:t('Switch / indicator','开关 / 指示灯'),lamps:t('Indicator bank','状态灯组'),matrix:t('Value matrix','数值矩阵'),trend:t('Trend chart','趋势图'),knob:t('Virtual knob','虚拟旋钮'),sensor:t('HexBlocks sensor','HexBlocks 传感器'),effect:t('Device','设备'),
+    keyboard:t('Keyboard','虚拟键盘'),clock:t('Clock','节拍时钟'),'set-bpm':t('Set BPM','设置 BPM'),'osc-input':t('OSC input','OSC 输入'),'midi-input':t('MIDI input','MIDI 输入'),note:t('Note','音符'),retrigger:t('Retrigger','重复触发'),remap:t('Remap','数值映射')
   })[k];
   const retriggerName=(free:boolean)=>free?t('Free retrigger','自由重复触发'):t('Quantized retrigger','量化重复触发');
   const routes=graph.routes??[];
+  const audioEffectPorts=(n:PerformanceNode)=>supportsAudioEffect(n)&&(nativeAudio||routes.some(r=>r.input==='audio'&&(r.source===n.id||r.target===n.id)));
+  const hasOutput=(n:PerformanceNode)=>n.kind==='effect'?audioEffectPorts(n):!['clock','set-bpm','trend','lamps','matrix','audio-output'].includes(n.kind);
   const wires:Wire[]=[...graph.links,...routes];
-  const inputLabel=(input:RouteInput)=>({bpm:'BPM',pitch:t('Pitch','音高'),trigger:t('Trigger','触发'),midi:t('MIDI In','MIDI 输入'),
+  const inputLabel=(input:RouteInput)=>input.startsWith('ch')?input.toUpperCase():({tap:t('Tap','打拍'),reset:t('Reset','重置'),expression:t('Expression In (0–1)','表现力输入（0–1）'),audio:t('Audio In','音频输入'),frame:t('OSC frame','OSC 整帧'),bpm:'BPM',pitch:t('Pitch','音高'),trigger:t('Trigger','触发'),midi:t('MIDI In','MIDI 输入'),
     gate:t('Gate','门控'),low:t('Low','低阈值'),high:t('High','高阈值'),value:t('Value In','数值输入'),velocity:t('Velocity','力度'),lengthMs:t('Length (ms)','时长（毫秒）'),interval:t('Interval','间隔'),enabled:t('Enabled','启用'),
-    inMin:t('Input start','输入起点'),inMax:t('Input end','输入终点'),outMin:t('Output start','输出起点'),outMax:t('Output end','输出终点')})[input];
-  const outputLabel=(n:PerformanceNode,rise=false)=>n.kind==='threshold'?(rise?t('Rising trigger','上升沿触发'):t('Gate Out','门控输出')):
-    n.kind==='osc-input'&&(rise||n.output==='trigger')?t('Message received','消息到达'):n.kind==='scale'?t('Pitch Out','音高输出'):n.kind==='note'||n.kind==='midi-input'?t('MIDI Out','MIDI 输出'):
+    inMin:t('Input start','输入起点'),inMax:t('Input end','输入终点'),outMin:t('Output start','输出起点'),outMax:t('Output end','输出终点')})[input as Exclude<RouteInput,`ch${number}`>];
+  const outputLabel=(n:PerformanceNode,rise=false)=>isLooperNode(n)?(rise?t('Expression Out (0–1)','表现力输出（0–1）'):t('MIDI Out','MIDI 输出')):n.kind==='audio-input'||audioEffectPorts(n)?t('Audio Out','音频输出'):
+    n.kind==='envelope'?t('Level (0–1)','电平（0–1）'):n.kind==='spectral-centroid'?t('Frequency (Hz)','频率（Hz）'):n.kind==='threshold'?(rise?t('Rising trigger','上升沿触发'):t('Gate Out','门控输出')):
+    n.kind==='osc-input'&&(rise||n.output==='trigger')?t('OSC message','OSC 消息'):n.kind==='scale'?t('Pitch Out','音高输出'):n.kind==='note'||n.kind==='midi-input'||n.kind==='keyboard'?t('MIDI Out','MIDI 输出'):
     n.kind==='retrigger'?t('Trigger Out','触发输出'):t('Value Out','数值输出');
   const inputs=(n:PerformanceNode):RouteInput[]=>{
     switch(n.kind){
+      case 'ai-accompaniment':case 'ai-call-response':return ['midi','expression'];
       case 'note':return ['pitch','velocity','lengthMs','trigger','gate'];
+      case 'matrix':return ['frame'];
+      case 'lamps':case 'trend':return n.channels.map((_,i)=>displayInput(i));
+      case 'knob':case 'switch':return ['value'];
+      case 'envelope':case 'spectral-centroid':case 'audio-output':return ['audio'];
+      case 'keyboard':return ['midi'];
+      case 'clock':return ['tap','reset'];
       case 'set-bpm':return ['bpm'];
       case 'scale':return ['value'];
       case 'threshold':return ['value','low','high'];
       case 'retrigger':return ['interval','enabled'];
       case 'remap':return ['value','inMin','inMax','outMin','outMax'];
-      case 'effect':return n.device==='instrument'?['midi']:[];
+      case 'effect':return n.device==='instrument'?['midi']:audioEffectPorts(n)?['audio']:[];
       default:return [];
     }
   };
   const getDevice=(n?:PerformanceNode)=>devices.find(d=>n?.trackId===d.trackId&&n?.device===d.device);
   const position=(n:PerformanceNode)=>drag?.id===n.id?drag.pos:graph.layout[n.id]??defaultPerformancePosition;
   const source=pending&&getNode(pending.node), editing=wires.find(l=>l.id===edit);
-  const stageW=Math.max(610,...graph.nodes.map(n=>position(n).x+width+32));
-  const stageH=Math.max(180,...graph.nodes.map(n=>position(n).y+Math.max(146,110+parameterStep*(inputs(n).length+(getDevice(n)?.parameters.length??0)))));
+  const resizeStart=useRef<{node:string;pointer:number;x:number;y:number;size:MatrixSize}|null>(null);
+  const [resize,setResize]=useState<{node:string;size:MatrixSize}|null>(null);
+  const matrixSize=(n:PerformanceNode)=>n.kind==='matrix'?(resize?.node===n.id?resize.size:n.size):undefined;
+  function sized(size:MatrixSize,dx:number,dy:number){
+    return {width:Math.max(matrixMinSize.width,Math.round(size.width+dx)),height:Math.max(matrixMinSize.height,Math.round(size.height+dy))};
+  }
+  const nodeWidth=(n:PerformanceNode)=>matrixSize(n)?.width??(n.kind==='keyboard'?keyboardCardSize.width:width);
+  const stageW=Math.max(610,...graph.nodes.map(n=>position(n).x+nodeWidth(n)+32));
+  const stageH=Math.max(180,...graph.nodes.map(n=>position(n).y+Math.max(matrixSize(n)?.height??(isLooperNode(n)?320:n.kind==='keyboard'?keyboardCardSize.height:n.kind==='clock'?210:146),110+parameterStep*(inputs(n).length+(getDevice(n)?.parameters.length??0)))));
   const choices=[
     ...devices.map(d=>({k:JSON.stringify(['effect',d.trackId,d.device]),fields:{kind:'effect' as const,trackId:d.trackId,device:d.device,name:d.name}})),
   ];
@@ -213,15 +300,19 @@ export function PerformanceView({bpm,onSetBpm,signals,graph,zh,devices,sensors,s
   const item=(key:string,name:string,disabled=false)=>({key,name,disabled});
   const inventory=sensorInventory(sensors,savedSensors,graph);
   const groups:NodeGroup[]=[
-    {name:t('Inputs','输入'),items:[item('learn','Learn…'),item('knob',kind('knob')),
+    {name:t('Inputs','输入'),items:[item('learn','Learn…'),
+      {key:'virtual',name:t('Virtual','虚拟'),items:[item('keyboard',kind('keyboard')),item('knob',kind('knob'))]},
       {key:'midi',name:'MIDI',items:[
         item('midi-input',t('Note input (Note On / Off)','音符输入（Note On / Off）'),!midi),
         item('midi-control',t('Controller input (CC, pitch bend, pressure)','控制器输入（CC、弯音、通道压力）'),!midi)]},
       {key:'osc',name:'OSC',items:[
         item('osc-input',t('Message input','消息输入'))]},
       {key:'hexblocks',name:'HexBlocks',disabled:!inventory.devices.length,items:inventory.devices.map(device=>({...device,items:device.items.map(msg=>({...msg,name:msg.name+(inventory.live.has(msg.key)?'':t(' (offline)','（离线）'))}))}))}]},
+    {name:t('Native audio · direct or one track effect','原生音频 · 直通或单个轨道效果器'),items:audioNodeKinds.map(k=>item(k,kind(k),!nativeAudio||graph.nodes.some(n=>n.kind===k)))},
+    {name:t('Displays and controls','显示与控制'),items:['switch','lamps','trend','matrix'].map(k=>item(k,kind(k as PerformanceNode['kind'])))},
     {name:t('Value processing','数值处理'),items:[item('remap',kind('remap')),item('threshold',kind('threshold'))]},
-    {name:t('Transport','速度与节拍'),items:[item('set-bpm',kind('set-bpm'),graph.nodes.some(n=>n.kind==='set-bpm'))]},
+    {name:t('Transport','速度与节拍'),items:[item('clock',kind('clock'),graph.nodes.some(n=>n.kind==='clock')),item('set-bpm',kind('set-bpm'),graph.nodes.some(n=>n.kind==='set-bpm'))]},
+    {name:t('AI looper','AI 循环乐句'),items:looperKinds.map(k=>item(k,kind(k)))},
     {name:t('Note processing','音符处理'),items:[item('note',kind('note')),item('retrigger',retriggerName(false)),item('retrigger-free',retriggerName(true)),item('scale',kind('scale'))]},
     ...[true,false].map(instrument=>({name:instrument?t('Instruments','乐器'):t('Effects','效果器'),
       items:choices.filter(c=>c.fields.kind==='effect'&&(c.fields.device==='instrument')===instrument).map(c=>item(c.k,c.fields.name))}))
@@ -232,14 +323,27 @@ export function PerformanceView({bpm,onSetBpm,signals,graph,zh,devices,sensors,s
   function openPicker(anchor:Point,click?:Point){
     const el=view.current;if(!el)return;
     const r=el.getBoundingClientRect();
-    const x=click?click.x-r.left:el.clientWidth/2-width/2;
-    const y=click?click.y-r.top:el.clientHeight/2-portY;
-    setPicker({anchor,position:{x:Math.max(0,Math.round(el.scrollLeft+x)),y:Math.max(0,Math.round(el.scrollTop+y))}});
+    const x=click?click.x-r.left:el.clientWidth/2-width*zoom/2;
+    const y=click?click.y-r.top:el.clientHeight/2-portY*zoom;
+    const point={x:Math.max(0,Math.round((el.scrollLeft+x)/zoom)),y:Math.max(0,Math.round((el.scrollTop+y)/zoom))};
+    setPicker({anchor,position:point,autoPlace:!click});
   }
   function choose(choice:string){
     if(!picker)return;
-    const position=picker.position,create=(node:PerformanceNode)=>add(node,position);
+    const position=picker.autoPlace?initialPosition(graph,picker.position,choice==='keyboard'?'keyboard':undefined):picker.position,create=(node:PerformanceNode)=>add(node,position);
     setPicker(null);
+    if(choice==='switch'||choice==='trend'||choice==='lamps'||choice==='matrix'){
+      const source=getNode(picker.source??'');
+      const node:PerformanceNode=choice==='switch'?{id:id(),kind:choice,name:kind(choice),manualValue:0}:
+        {id:id(),kind:choice,name:kind(choice),channels:[{label:source?.name??'CH 1',slot:0}]};
+      if(node.kind==='matrix'){
+        const args=source?.kind==='osc-input'?signals.oscValues.get(oscSignalKey(source.endpointId,source.address)):undefined;
+        node.channels=Array.from({length:Math.min(16,args?.length||4)},(_,i)=>({label:'CH '+(i+1),slot:i,argument:i}));
+      }
+      if(source){onEdit({op:'attach_display',node,position,route:{id:id(),source:source.id,target:node.id,input:choice==='switch'?'value':choice==='matrix'?'frame':'ch1'}});setSelected(node.id);setEdit('');}
+      else create(node);
+      return;
+    }
     if(choice==='learn'){openLearn();return;}
     const sensor=inventory.refs.get(choice);
     if(sensor){create({id:id(),kind:'sensor',uid:sensor.uid,channel:sensor.channel,name:sensor.name});return;}
@@ -248,8 +352,15 @@ export function PerformanceView({bpm,onSetBpm,signals,graph,zh,devices,sensors,s
     if(choice==='osc-input'){
       setOscDraft({id:id(),kind:'osc-input',address:'',name:'OSC',argument:0,output:'value'});oscPosition.current=position;return;
     }
+    if(choice==='audio-input'||choice==='audio-output'||choice==='envelope'||choice==='spectral-centroid'){
+      if(nativeAudio&&!graph.nodes.some(n=>n.kind===choice))create({id:id(),kind:choice,name:kind(choice)});
+      return;
+    }
+    if(choice==='ai-accompaniment'||choice==='ai-call-response'){create({id:id(),kind:choice,name:kind(choice),context:''});return;}
     if(choice==='knob'){create({id:id(),kind:'knob',name:t('Virtual knob ','虚拟旋钮 ')+(graph.nodes.filter(n=>n.kind==='knob').length+1),value:0});return;}
     if(choice==='remap'){create({id:id(),kind:'remap',name:kind('remap'),inMin:0,inMax:1,outMin:0,outMax:127,manualValue:0});return;}
+    if(choice==='keyboard'){create({id:id(),kind:choice,name:t('Keyboard ','虚拟键盘 ')+(graph.nodes.filter(n=>n.kind==='keyboard').length+1)});return;}
+    if(choice==='clock'){create({id:id(),kind:choice,name:kind(choice)});return;}
     if(choice==='set-bpm'){create({id:id(),kind:'set-bpm',name:kind('set-bpm')});return;}
     if(choice==='scale'){create({id:id(),kind:'scale',name:kind('scale'),manualValue:60,root:0,scale:'major'});return;}
     if(choice==='threshold'){create({id:id(),kind:'threshold',name:kind('threshold'),manualValue:0,low:0.4,high:0.6});return;}
@@ -279,12 +390,13 @@ export function PerformanceView({bpm,onSetBpm,signals,graph,zh,devices,sensors,s
   function accepts(output:OutputPort,input:Port){
     const target=getNode(input.node),sender=getNode(output.node);
     if(!target||!sender||input.kind==='output')return false;
-    if(twoOutputs(sender)&&!!output.rise!==(input.kind==='route'&&input.input==='trigger'))return false;
+    if(twoOutputs(sender)&&!!output.rise!==usesSecondOutput(sender,input.kind==='route'?input.input:undefined))return false;
     const control=isPerformanceNumericSource(sender);
     if(input.kind==='parameter')return control&&target.kind==='effect'&&freeParams(target).some(p=>p.address===input.address);
+    if(input.input==='audio'&&(!nativeAudio||[sender,target].some(n=>n.kind==='effect'&&!getDevice(n))))return false;
     if(!canRoutePerformance(sender,target,input.input,graph))return false;
     if((input.input==='gate'||input.input==='trigger')&&routes.some(r=>r.target===target.id&&(r.input==='gate'||r.input==='trigger')))return false;
-    return !routes.some(r=>r.target===target.id&&r.input===input.input&&(r.input!=='midi'||r.source===output.node));
+    return !routes.some(r=>r.target===target.id&&r.input===input.input&&((r.input!=='midi'&&!(r.input==='audio'&&target.kind==='audio-output'))||r.source===output.node));
   }
   function connectPorts(output:OutputPort,input:Port){
     if(!accepts(output,input))return;
@@ -418,7 +530,7 @@ export function PerformanceView({bpm,onSetBpm,signals,graph,zh,devices,sensors,s
   function endDrag(e:PointerEvent<HTMLButtonElement>){
     const start=origin.current;
     if(start&&e.type!=='pointercancel'&&(e.clientX!==start.pointer.x||e.clientY!==start.pointer.y)){
-      onEdit({op:'move_node',id:start.id,x:Math.max(0,start.pos.x+e.clientX-start.pointer.x),y:Math.max(0,start.pos.y+e.clientY-start.pointer.y)});
+      onEdit({op:'move_node',id:start.id,x:Math.max(0,start.pos.x+(e.clientX-start.pointer.x)/zoom),y:Math.max(0,start.pos.y+(e.clientY-start.pointer.y)/zoom)});
     }
     origin.current=null;setDrag(null);
   }
@@ -431,6 +543,58 @@ export function PerformanceView({bpm,onSetBpm,signals,graph,zh,devices,sensors,s
       <span>{getNode(l.source)?.name} → {dest?.name}</span><strong>{p?.label??l.address}</strong>
       <small>{isPerformanceUnitSource(getNode(l.source))?(v!=null?fmt(v):''):<>{fmt(l.min)} → {fmt(l.max)}{v!=null&&Number.isFinite(v)?' · '+fmt(v):''}</>}</small></button>;
   }
+  function looperControls(n:LooperNode){
+    const state=looperStates?.[n.id];
+    const statuses:Record<string,string>={off:t('Off','已关闭'),buffering:t('Preparing phrase','正在准备乐句'),playing:t('Playing','正在演奏'),listening:t('Listening','正在聆听'),resting:t('Rest','休止')};
+    const status=state?.status==='counting'?t('Count-in · '+state.countRemaining,'预备拍 · '+state.countRemaining):state?.locked?t('Local loop · no requests','本地循环 · 零请求'):
+      n.kind==='ai-accompaniment'&&state?.status==='playing'&&state.bufferedBars!==undefined?t('Playing · '+state.bufferedBars+' bars buffered','正在播放（已缓冲 '+state.bufferedBars+' 小节）'):
+      statuses[state?.status??'off']??state?.status;
+    return <div className="perf-looper-controls">
+      <button aria-pressed={!!state?.on} disabled={!onLooperAction||(!looperDsp&&!state?.on)} onClick={()=>onLooperAction?.(n.id,'toggle')}>{state?.on?'AI ON':'AI OFF'}</button>
+      <span role="status">{!looperDsp?t('DSP off','DSP 已关闭'):status}</span>
+      {state?.error&&<small className="perf-looper-error" role="alert">{state.error}</small>}
+      {n.kind==='ai-accompaniment'&&<button disabled={!state?.on||state.status==='counting'} aria-pressed={!!state?.locked} onClick={()=>onLooperAction?.(n.id,'lock')}>{state?.locked?t('Unlock phrase','解锁乐句'):t('Lock phrase','锁定乐句')}</button>}
+      {n.kind==='ai-call-response'&&<button disabled={!state?.on||state.status==='counting'} onClick={()=>onLooperAction?.(n.id,'skip')}>{t('Skip phrase','跳过乐句')}</button>}
+      {n.kind==='ai-call-response'&&<ResponseTimingSettings node={n} zh={zh} onEdit={onEdit}/>}
+      <details><summary>{t('Edit musical direction','编辑演奏提示')}</summary>
+        <NodeSettings node={n} signals={signals} zh={zh} midiInputs={midiInputs} onEnableMidi={onEnableMidi} onEdit={onEdit} directPitch={false}/>
+      </details>
+      {state?.preview&&<details><summary>{t('Latest request','最近一次请求')}</summary><pre>{state.preview}</pre></details>}
+    </div>;
+  }
+  function liveControls(n:PerformanceNode){
+    const drivenKnob=n.kind==='knob'&&routes.some(r=>r.target===n.id&&r.input==='value');
+    const value=n.kind==='knob'&&!drivenKnob?(n.value??0):(values[n.id]??0),effect=n.kind==='effect',device=getDevice(n);
+    return <>{n.kind==='keyboard'&&<PerformanceKeyboard node={n} keyboards={keyboards} enabled={looperDsp} zh={zh} onEdit={node=>onEdit({op:'put_node',node})}/>}
+            {n.kind==='clock'&&<PerformanceClock read={readPerformanceClock} onReset={onClockReset} onTap={onClockTap} zh={zh}/>}
+            {isLooperNode(n)&&looperControls(n)}
+            {(n.kind==='trend'||n.kind==='lamps'||n.kind==='matrix')&&<div className="perf-display-content"><PerformanceDisplay node={n} nodes={graph.nodes} routes={routes} values={values} signals={signals} zh={zh} change={node=>onEdit({op:'put_node',node})}/></div>}
+            {n.kind==='switch'&&<button className="perf-switch" aria-pressed={values[n.id]===1} disabled={routes.some(r=>r.target===n.id&&r.input==='value')} onClick={()=>onEdit({op:'put_node',node:{...n,manualValue:1-n.manualValue}})}>{values[n.id]===undefined?'—':values[n.id]?t('On','开'):t('Off','关')}</button>}
+            {n.kind==='knob'?<div className="perf-control"><input type="range" aria-label={n.name} min={0} max={1} step={0.001} disabled={drivenKnob} value={value} onChange={e=>onInput(n.id,e.target.valueAsNumber)}/><output>{drivenKnob&&values[n.id]===undefined?'—':fmt(value)}</output></div>:
+              n.kind==='sensor'||n.kind==='audio-input'?<div className="perf-control"><meter aria-label={n.kind==='audio-input'?t('Input level','输入电平'):n.name} min={0} max={1} value={value}/><output>{values[n.id]===undefined?'—':fmt(value)}</output></div>:
+              n.kind==='osc-input'?<small className="perf-osc-readout" title={n.address}><OscEndpointName signals={signals} id={n.endpointId} t={t}/> · {n.address}{n.output==='value'?' ['+n.argument+'] · '+(values[n.id]!=null?fmt(values[n.id]):'—'):''}</small>:
+              (n.kind==='midi-input'||n.kind==='midi-control')?<small className="perf-device-state">{midiInputs.find(m=>m.id===n.midiDeviceId)?.enabled?t('Enabled','已启用'):midiInputs.some(m=>m.id===n.midiDeviceId)?t('Disabled','已停用'):t('Disconnected','已断开')}</small>:null}
+            {(n.kind==='envelope'||n.kind==='spectral-centroid')&&<output>{values[n.id]===undefined?'—':fmt(values[n.id])}{n.kind==='spectral-centroid'?' Hz':' / 1'}</output>}
+            {audioNodeKinds.some(k=>n.kind===k)&&!nativeAudio&&<small>{t('Requires native audio','需要原生音频引擎')}</small>}
+            {n.kind==='scale'&&<small>{pitches[n.root]} · {scaleNames(t)[n.scale]}</small>}
+            {n.kind==='midi-control'&&<small>{n.message==='cc'?'CC '+(n.controller??1):n.message==='bend'?t('Pitch bend','弯音'):t('Channel pressure','通道压力')} · {n.channel?t('Ch ','通道 ')+n.channel:t('Omni','全部通道')}</small>}
+            {effect&&!device&&<small>{t('Unavailable','设备不可用')}</small>}
+</>;
+  }
+  function panelContent(n:PerformanceNode){
+    const device=getDevice(n);
+    return <>{liveControls(n)}
+     {inputs(n).filter(input=>!['keyboard','trend','lamps','matrix','switch'].includes(n.kind)).map(input=>{
+       const wire=existingWire({node:n.id,kind:'route',input});
+       const control=wire?<output>{getNode(wire.source)?.name} · {values[wire.source]??'—'}</output>:n.kind==='retrigger'&&input==='interval'?intervalSlider(n,undefined):manual(n,input);
+       return control&&<label key={input}>{inputLabel(input)} {control}</label>;
+     })}
+     {device?.parameters.map(p=>{
+       const wire=existingWire({node:n.id,kind:'parameter',address:p.address});
+       return <label key={p.address}>{p.label} {wire?<output>{fmt(values[wire.id]??p.value)}</output>:<NumberSetting inline label={p.label} value={p.value} min={p.min} max={p.max} step={p.step||'any'} onCommit={v=>onParameter(device.trackId,device.device,p.address,v)}/>}</label>;
+     })}
+    </>;
+  }
   return <section ref={panel} tabIndex={-1} className="performance-view" aria-label={t('Performance graph','演奏映射图')} onKeyDown={e=>{
     if((e.key==='Delete'||e.key==='Backspace')&&editing&&!e.nativeEvent.isComposing&&!e.metaKey&&!e.ctrlKey&&!e.altKey){
       if((e.target as Element).closest('input,textarea,select,[contenteditable=true]'))return;
@@ -439,10 +603,17 @@ export function PerformanceView({bpm,onSetBpm,signals,graph,zh,devices,sensors,s
     if(e.key==='Escape'){setPending(null);setEdit('');setCable(null);}}}>
     <div className="perf-toolbar">
       <button aria-label={t('Add to canvas','添加到画布')} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();openPicker({x:r.left,y:r.bottom});}}>＋ {t('Add','添加')}</button>
-      {picker&&<PerformanceNodePicker anchor={picker.anchor} groups={groups} zh={zh} onPick={choose} onClose={()=>setPicker(null)}/>}
+      {picker&&<PerformanceNodePicker anchor={picker.anchor} groups={picker.source?[{name:t('Display output','显示输出'),items:[...(getNode(picker.source)?.kind==='osc-input'?[item('matrix',kind('matrix'))]:[]),...(isPerformanceNumericSource(getNode(picker.source))?[item('trend',t('View trend','查看趋势')),item('switch',t('Show indicator','显示为指示灯'))]:[])]}]:groups} zh={zh} onPick={choose} onClose={()=>setPicker(null)}/>}
       <button onClick={openLearn}>Learn</button>
       {learnOpen&&<PerformanceLearn signals={signals} zh={zh} onClose={()=>setLearnOpen(false)} onAdd={nodes=>{onEdit({op:'add_inputs',nodes});setSelected(nodes[0].id);setEdit('');}}/>}
       <button onClick={onRefreshMidi}>{t('Refresh MIDI','刷新 MIDI')}</button>
+      <div className="perf-zoom" role="group" aria-label={t('Canvas zoom','画布缩放')}>
+        <button aria-label={t('Zoom out','缩小画布')} disabled={zoom<=.25} onClick={()=>zoomTo(zoom/1.25)}>−</button>
+        <button aria-label={t('Reset zoom','重置缩放')} title={t('Reset to 100%','恢复 100%')} onClick={()=>zoomTo(1)}>{Math.round(zoom*100)}%</button>
+        <button aria-label={t('Zoom in','放大画布')} disabled={zoom>=3} onClick={()=>zoomTo(zoom*1.25)}>＋</button>
+      </div>
+      <PerformancePanel graph={graph} zh={zh} save={(id,tile)=>onEdit({op:'set_panel_tile',id,...tile})} render={panelContent}/>
+      <button aria-expanded={mappings} onClick={()=>{setMappings(!mappings);localStorage.setItem('shallowgroove.performance.mappings',mappings?'hidden':'shown');}}>{t('Mappings','所有映射')} {mappings?'▾':'▸'}</button>
       <span className="perf-modes"><button aria-pressed={mode==='graph'} onClick={()=>setMode('graph')}>{t('Graph','节点图')}</button><button aria-pressed={mode==='stack'} onClick={()=>setMode('stack')}>{t('Stack','堆栈')}</button></span>
     </div>
     {oscDraft&&<OscBinding signals={signals} key={oscDraft.id} node={oscDraft} onSave={n=>add(n,oscPosition.current)} onCancel={()=>setOscDraft(null)} t={t}/>}
@@ -453,40 +624,40 @@ export function PerformanceView({bpm,onSetBpm,signals,graph,zh,devices,sensors,s
       e.preventDefault();const point={x:e.clientX,y:e.clientY};openPicker(point,point);
     }} onClick={e=>{if(e.target===view.current||(e.target as Element).classList.contains('perf-stage'))setEdit('');}}>
       {!graph.nodes.length?<div className="perf-empty">{t('Add a project device to see its parameter inputs.','添加工程设备即可看到它的参数输入端口。')}</div>:
-      <div className={'perf-stage'+(mode==='stack'?' perf-stack':'')} style={mode==='stack'?undefined:{width:stageW,height:stageH}}>
+      <div className={'perf-stage'+(mode==='stack'?' perf-stack':'')} style={mode==='stack'?{zoom}:{zoom,width:stageW,height:stageH}}>
         {mode==='graph'&&<svg width={stageW} height={stageH} className="perf-wires" aria-hidden="true">{wires.map(l=>{
           const a=getNode(l.source),b=getNode(l.target);if(!a||!b)return null;
           const typed=inputs(b),parameterIndex='address' in l?getDevice(b)?.parameters.findIndex(p=>p.address===l.address)??-1:-1;
           const index='input' in l?typed.indexOf(l.input):parameterIndex<0?-1:parameterIndex+typed.length;
           if(index<0)return null;
           const start=position(a),end=position(b);
-          const path=curve({x:start.x+width,y:start.y+portY+(twoOutputs(a)&&'input' in l&&l.input==='trigger'?parameterStep:0)},{x:end.x,y:end.y+firstParameterY+(index+(b.kind==='effect'||b.kind==='set-bpm'?0:twoOutputs(b)?2:1))*parameterStep});
+          const path=curve({x:start.x+nodeWidth(a),y:start.y+portY+(twoOutputs(a)&&usesSecondOutput(a,'input' in l?l.input:undefined)?parameterStep:0)},{x:end.x,y:end.y+firstParameterY+(index+(!hasOutput(b)?0:twoOutputs(b)?2:1))*parameterStep});
           return <g key={l.id} className={edit===l.id?'is-selected':''}><path d={path}/><path d={path} className="perf-wire-hit" onClick={()=>selectWire(l)}/></g>;
         })}</svg>}
         {graph.nodes.map(n=>{
-          const pos=position(n),value=n.kind==='knob'?(n.value??0):(values[n.id]??0), device=getDevice(n),effect=n.kind==='effect';
+          const pos=position(n),device=getDevice(n),effect=n.kind==='effect';
           const links=wires.filter(l=>l.target===n.id||l.source===n.id);
-          return <article key={n.id} className={'perf-card perf-'+n.kind+(selected===n.id?' is-selected':'')} style={mode==='stack'?undefined:{left:pos.x,top:pos.y}} onClick={()=>{setSelected(n.id);setEdit('');if(effect&&n.trackId&&n.device)onSelectEffect(n.trackId,n.device);}}>
+          return <article key={n.id} className={'perf-card perf-'+n.kind+(selected===n.id?' is-selected':'')} data-sized={matrixSize(n)?true:undefined} style={{...(mode==='stack'?{}:{left:pos.x,top:pos.y,...(n.kind==='keyboard'?{width:nodeWidth(n)}:{})}),...matrixSize(n)}} onClick={()=>{setSelected(n.id);setEdit('');if(effect&&n.trackId&&n.device)onSelectEffect(n.trackId,n.device);}}>
             <button className="perf-handle" title={t('Select or drag node','选择或拖动节点')} onPointerDown={e=>{
               if(mode==='stack'||e.button!==0)return;
               e.currentTarget.setPointerCapture(e.pointerId);origin.current={id:n.id,pos,pointer:{x:e.clientX,y:e.clientY}};
             }} onPointerMove={e=>{
               const start=origin.current;if(!start||start.id!==n.id)return;
-              setDrag({id:n.id,pos:{x:Math.max(0,start.pos.x+e.clientX-start.pointer.x),y:Math.max(0,start.pos.y+e.clientY-start.pointer.y)}});
+              setDrag({id:n.id,pos:{x:Math.max(0,start.pos.x+(e.clientX-start.pointer.x)/zoom),y:Math.max(0,start.pos.y+(e.clientY-start.pointer.y)/zoom)}});
             }} onPointerUp={endDrag} onPointerCancel={endDrag}><span>{n.kind==='retrigger'?retriggerName(n.timing==='free'):kind(n.kind)}</span><span aria-hidden="true">⠿</span></button>
             {effect?<div className="perf-device-title"><button className="perf-effect-name" title={n.name}>{n.name}</button>
               <button className="perf-device-open" aria-label={t('Open device editor','打开设备编辑器')} title={t('Open device editor','打开设备编辑器')}
                 onClick={e=>{e.stopPropagation();setSelected(n.id);setEdit('');if(n.trackId&&n.device){onSelectEffect(n.trackId,n.device);onOpenEffect(n.trackId,n.device);}}}>↗</button>
             </div>:<strong>{n.name}</strong>}
-            {!effect&&n.kind!=='set-bpm'&&(twoOutputs(n)?[false,true]:[false]).map(rise=>{
+            {hasOutput(n)&&(twoOutputs(n)?[false,true]:[false]).map(rise=>{
               const port:OutputPort={node:n.id,kind:'output',rise},label=outputLabel(n,rise);
               return <div key={String(rise)} className="perf-output-row"><small>{label}{!rise&&['remap','scale','midi-control','threshold'].includes(n.kind)&&values[n.id]!=null?' · '+fmt(values[n.id]):''}</small>
-                <button className="perf-port output" data-output={rise?'rise':'main'} data-drop-target={samePort(cable?.hover,port)||undefined}
+                <button className="perf-port output" onContextMenu={e=>{if(isLooperNode(n)?!rise:n.kind!=='osc-input'&&(rise||!isPerformanceNumericSource(n)))return;e.preventDefault();e.stopPropagation();setPicker({source:n.id,anchor:{x:e.clientX,y:e.clientY},position:{x:pos.x+nodeWidth(n)+30,y:pos.y}});}} data-output={rise?'rise':'main'} data-drop-target={samePort(cable?.hover,port)||undefined}
                   data-perf-port={n.id} aria-label={label+' · '+n.name} title={label} aria-pressed={samePort(pending??undefined,port)} {...portEvents(port)}/></div>;
             })}
             <div className="perf-inputs">{inputs(n).map(input=>{
               const port:Port={node:n.id,kind:'route',input};
-              const wire=existingWire(port),label=n.kind==='retrigger'&&input==='interval'&&n.timing==='free'?t('Interval (ms)','间隔（毫秒）'):inputLabel(input);
+              const wire=existingWire(port),label=n.kind==='lamps'||n.kind==='trend'?n.channels[Number(input.slice(2))-1].label:n.kind==='retrigger'&&input==='interval'&&n.timing==='free'?t('Interval (ms)','间隔（毫秒）'):inputLabel(input);
               return inputRow(port,label,wire,n.kind==='retrigger'&&input==='interval'?intervalSlider(n,wire):wire?driven(n,input,wire):manual(n,input));
             })}{device?.parameters.map(p=>{
               const port:Port={node:n.id,kind:'parameter',address:p.address},wire=existingWire(port);
@@ -494,28 +665,41 @@ export function PerformanceView({bpm,onSetBpm,signals,graph,zh,devices,sensors,s
                 <NumberSetting inline label={p.label} value={p.value} min={p.min} max={p.max} step={p.step&&p.step>0?p.step:'any'}
                   onCommit={v=>onParameter(device.trackId,device.device,p.address,v)}/>);
             })}</div>
-            {n.kind==='knob'?<div className="perf-control"><input type="range" aria-label={n.name} min={0} max={1} step={0.001} value={value} onChange={e=>onInput(n.id,e.target.valueAsNumber)}/><output>{fmt(value)}</output></div>:
-              n.kind==='sensor'?<div className="perf-control"><meter min={0} max={1} value={value}/><output>{values[n.id]===undefined?'—':fmt(value)}</output></div>:
-              n.kind==='osc-input'?<small className="perf-osc-readout" title={n.address}><OscEndpointName signals={signals} id={n.endpointId} t={t}/> · {n.address}{n.output==='value'?' ['+n.argument+'] · '+(values[n.id]!=null?fmt(values[n.id]):'—'):''}</small>:
-              (n.kind==='midi-input'||n.kind==='midi-control')?<small className="perf-device-state">{midiInputs.find(m=>m.id===n.midiDeviceId)?.enabled?t('Enabled','已启用'):midiInputs.some(m=>m.id===n.midiDeviceId)?t('Disabled','已停用'):t('Disconnected','已断开')}</small>:null}
-            {n.kind==='scale'&&<small>{pitches[n.root]} · {scaleNames(t)[n.scale]}</small>}
-            {n.kind==='midi-control'&&<small>{n.message==='cc'?'CC '+(n.controller??1):n.message==='bend'?t('Pitch bend','弯音'):t('Channel pressure','通道压力')} · {n.channel?t('Ch ','通道 ')+n.channel:t('Omni','全部通道')}</small>}
-            {effect&&!device&&<small>{t('Unavailable','设备不可用')}</small>}
+            {liveControls(n)}
             <small className="perf-count">{links.length} {t(links.length===1?'mapping':'mappings','条映射')}</small>
             {mode==='stack'&&links.filter(l=>l.source===n.id).map(mapping)}
+            {n.kind==='matrix'&&<button className="perf-resize" aria-label={t('Resize matrix','调整矩阵大小')} title={t('Drag or use arrow keys to resize','拖动或使用方向键调整大小')}
+              onPointerDown={e=>{
+                if(e.button!==0||!e.isPrimary)return;
+                const r=e.currentTarget.closest('article')!.getBoundingClientRect();
+                resizeStart.current={node:n.id,pointer:e.pointerId,x:e.clientX,y:e.clientY,size:{width:r.width/zoom,height:r.height/zoom}};
+                e.currentTarget.setPointerCapture(e.pointerId);e.stopPropagation();setSelected(n.id);
+              }} onPointerMove={e=>{
+                const start=resizeStart.current;if(start?.node!==n.id||start.pointer!==e.pointerId)return;
+                setResize({node:n.id,size:sized(start.size,(e.clientX-start.x)/zoom,(e.clientY-start.y)/zoom)});
+              }} onPointerUp={e=>{
+                const start=resizeStart.current;if(start?.node!==n.id||start.pointer!==e.pointerId)return;
+                resizeStart.current=null;setResize(null);
+                if(start.x!==e.clientX||start.y!==e.clientY)onEdit({op:'put_node',node:{...n,size:sized(start.size,(e.clientX-start.x)/zoom,(e.clientY-start.y)/zoom)}});
+              }} onLostPointerCapture={()=>{resizeStart.current=null;setResize(null);}} onKeyDown={e=>{
+                if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
+                e.preventDefault();e.stopPropagation();const r=e.currentTarget.closest('article')!.getBoundingClientRect();
+                onEdit({op:'put_node',node:{...n,size:sized({width:r.width/zoom,height:r.height/zoom},({ArrowLeft:-12,ArrowRight:12} as Record<string,number>)[e.key]??0,({ArrowUp:-12,ArrowDown:12} as Record<string,number>)[e.key]??0)}});
+              }}>◢</button>}
           </article>;
         })}
       </div>}
-    </div><aside className="perf-inspector">
+    </div>{mappings&&<aside className="perf-inspector">
       {editing&&'input' in editing?<div className="perf-editor"><div className="perf-heading"><strong>{inputLabel(editing.input)}</strong><button aria-label={t('Close','关闭')} onClick={()=>setEdit('')}>×</button></div>
         <span>{getNode(editing.source)?.name} → {getNode(editing.target)?.name}</span><button onClick={()=>{onEdit({op:'remove_route',id:editing.id});setEdit('');}}>{t('Disconnect','断开连接')}</button></div>:editing?<LinkEditor key={editing.id} direct={isPerformanceUnitSource(getNode(editing.source))} link={editing} params={freeParams(getNode(editing.target)!,editing.id)} zh={zh} onEdit={onEdit} close={()=>setEdit('')}/>:
         <><div className="perf-heading"><strong>{selection?.name??t('Mappings','映射')}</strong>{selection&&<button aria-label={t('Show all mappings','显示全部映射')} onClick={()=>setSelected('')}>×</button>}</div>
+        {selection&&(selection.kind==='trend'||selection.kind==='lamps'||selection.kind==='matrix')&&<DisplaySettings node={selection} zh={zh} change={node=>onEdit({op:'put_node',node})}/>}
         {selection?.kind==='sensor'&&<SensorBinding node={selection} inventory={inventory} zh={zh} onEdit={onEdit}/>}
-        {selection&&<NodeSettings signals={signals} key={selection.id} directPitch={isPerformanceUnitSource(getNode(routes.find(r=>r.target===selection.id&&r.input==='pitch')?.source??''))} node={selection} zh={zh} midiInputs={midiInputs} onEnableMidi={onEnableMidi} onEdit={onEdit}/>}
+        {selection&&!isLooperNode(selection)&&<NodeSettings signals={signals} key={selection.id} directPitch={isPerformanceUnitSource(getNode(routes.find(r=>r.target===selection.id&&r.input==='pitch')?.source??''))} node={selection} zh={zh} midiInputs={midiInputs} onEnableMidi={onEnableMidi} onEdit={onEdit}/>}
         {selection&&<button className="perf-remove" onClick={()=>{onEdit({op:'remove_node',id:selection.id});setSelected('');}}>{t('Remove node','移除节点')}</button>}
         {wires.filter(l=>!selection||l.source===selected||l.target===selected).map(mapping)}
         {!wires.some(l=>!selection||l.source===selected||l.target===selected)&&<p>{t('Drag an output to a compatible input.','从输出端口拖到对应的输入端口。')}</p>}</>}
-    </aside></div>
+    </aside>}</div>
     {cable?.moved&&<svg className="perf-cable-preview" aria-hidden="true"><path d={cable.from.kind==='output'?curve(cable.start,cable.point):curve(cable.point,cable.start)}/></svg>}
   </section>;
 }

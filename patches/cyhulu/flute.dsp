@@ -1,0 +1,12 @@
+import("stdfaust.lib");
+declare name "CyHulu Flute";
+freq = hslider("freq",440,20,20000,0.01);
+gain = hslider("gain",0.7,0,1,0.001);
+gate = button("gate");
+breath = hslider("Breath",0.5,0,1,0.001) : si.smoo;
+air = hslider("Air",0.12,0,0.5,0.001) : si.smoo;
+tone = os.osc(freq)+0.18*breath*os.osc(2*freq)+0.07*breath*os.osc(3*freq);
+wind = no.noise : fi.bandpass(2,900,3200);
+level = hslider("Level",0.72,0,1,0.01) : si.smoo;
+voice = (tone+air*wind)*level*gain*(0.12+0.88*sqrt(breath))*en.adsr(0.025,0.07,0.92,0.09,gate);
+process = voice <: _,_;

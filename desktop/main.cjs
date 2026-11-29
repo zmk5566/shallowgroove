@@ -1,5 +1,5 @@
 require('./log-pipes.cjs')();
-const {app,BrowserWindow,dialog,Menu,Tray,nativeImage,ipcMain}=require('electron');
+const {app,BrowserWindow,dialog,Menu,Tray,nativeImage,ipcMain,systemPreferences}=require('electron');
 const {join}=require('node:path');
 const {startMusic,startConnect,stopService}=require('./services.cjs');
 const connectLocale=require('./connect-locale.cjs').createConnectLocale();
@@ -20,11 +20,19 @@ if(viteDev&&process.argv.includes('--native-preview')&&!app.commandLine.hasSwitc
 const redact=error=>String(error).replace(/[A-Za-z0-9_-]{24,}/g,'[redacted]');
 if(smoke)app.setPath('userData',join(app.getPath('temp'),'shallowgroove-smoke-'+process.pid));
 function show(window){if(window&&!window.isDestroyed()){if(window.isMinimized())window.restore();window.show();window.focus();}}
-const privateEdition=!viteDev&&require('node:fs').existsSync(join(app.getAppPath(),'desktop/private-config.json'));
+let privateEdition=!viteDev&&require('node:fs').existsSync(join(app.getAppPath(),'desktop/private-config.json'));
 function makeWindow(title,origin,main=false){
  const window=new BrowserWindow({title,width:main?1440:1280,height:main?960:820,minWidth:main?1000:960,minHeight:main?700:640,show:main&&!fxBackground,icon:join(app.getAppPath(),'desktop/icons/shallowgroove.png'),webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,backgroundThrottling:false,...(main?{preload:join(app.getAppPath(),'desktop/preload.cjs'),additionalArguments:privateEdition?['--sg-builtin-key']:[]}:{})}});
  window.on('close',event=>{if(!quitting){event.preventDefault();if(main)app.quit();else window.hide();}});
- window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+ window.webContents.setWindowOpenHandler(({url,frameName})=>{
+  if(main&&window.webContents.getURL().startsWith(origin+'/')&&url==='about:blank'&&frameName==='sg-performance-panel')
+   return {action:'allow',overrideBrowserWindowOptions:{width:940,height:650,minWidth:340,minHeight:240,webPreferences:{preload:'',sandbox:true,contextIsolation:true,nodeIntegration:false}}};
+  return {action:'deny'};
+ });
+ window.webContents.on('did-create-window',child=>{
+  child.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+  child.webContents.on('will-navigate',event=>event.preventDefault());
+ });
  window.webContents.on('will-navigate',(event,url)=>{try{if(new URL(url).origin!==origin)event.preventDefault();}catch{event.preventDefault();}});
  return window;
 }
@@ -151,9 +159,13 @@ else{
    directory:app.getPath('userData'),
    onEvent:message=>{if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send('native-audio:event',message);},
   });
-  for(const action of ['status','request','stop','preferences','savePreferences','outputOptions','applyOutput'])ipcMain.handle('native-audio:'+action,(event,...args)=>{
+  const microphone=require('./microphone-access.cjs').microphoneAccess({
+   ask:process.platform==='darwin'?()=>systemPreferences.askForMediaAccess('microphone'):undefined,
+   allowed:event=>!quitting&&trusted(event),
+  });
+  for(const action of ['status','request','stop','preferences','savePreferences','outputOptions','applyOutput'])ipcMain.handle('native-audio:'+action,async(event,...args)=>{
    if(!trusted(event))throw Error('Untrusted window');
-   return nativeAudio[action](...args);
+   return microphone.request(nativeAudio,action,event,args);
   });
   const inspectors=new Map();
   ipcMain.handle('inspect:open',async(event,id)=>{
@@ -188,13 +200,13 @@ else{
   if(!privateEdition){
    const {credentialStore,validateKey}=require('./credentials.cjs');
    const store=credentialStore(app.getPath('userData'),require('electron').safeStorage);
-   function applyKey(key){
+   function applyKey(key,paired){
     const id=require('node:crypto').randomUUID();
     return new Promise((resolve,reject)=>{
      const finish=error=>{clearTimeout(timer);backend.off('message',receive);error?reject(error):resolve();};
      const receive=message=>{if(message.ack===id)finish();};
      const timer=setTimeout(()=>finish(Error('Assistant unavailable')),5000);
-     backend.on('message',receive);backend.send({type:'credential',id,key},error=>{if(error)finish(error);});
+     backend.on('message',receive);backend.send({type:'credential',id,key,...(paired?{source:'builtin',base:paired.base,model:paired.model}:{})},error=>{if(error)finish(error);});
     });
    }
    let storageIssue=false;
@@ -203,7 +215,7 @@ else{
     if(saved)await applyKey(saved);
     else if(viteDev){
      const paired=await require('./fx-service.cjs').assistantConfig({directory:app.getPath('userData'),root,viteDev,storage:require('electron').safeStorage});
-     if(paired.source==='builtin')await applyKey(paired.key);
+     if(paired.source==='builtin'){await applyKey(paired.key,paired);privateEdition=true;}
     }
    }catch{storageIssue=true;}
    let updating=false;
@@ -213,7 +225,7 @@ else{
    });
    ipcMain.handle('assistant:key-storage',event=>{if(!trusted(event))throw Error('Untrusted window');return storageIssue;});
    ipcMain.handle('assistant:key',async(event,key)=>{
-    if(!trusted(event))throw Error('Untrusted window');
+    if(!trusted(event)||privateEdition)throw Error('Credential settings unavailable');
     if(updating)return 'busy';
     updating=true;
     try{
@@ -224,8 +236,8 @@ else{
   }
   if(quitting)return;
   mainWindow=makeWindow('ShallowGroove',`http://127.0.0.1:${musicPort}`,true);
-  mainWindow.webContents.on('render-process-gone',()=>{setExportAvailable(false);void audioExport.cancel();void nativeAudio.stop();});
-  mainWindow.webContents.on('did-start-navigation',({isSameDocument,isMainFrame})=>{if(isMainFrame&&!isSameDocument){setExportAvailable(false);void audioExport.cancel();void nativeAudio.stop();}});
+  mainWindow.webContents.on('render-process-gone',()=>{microphone.cancel();setExportAvailable(false);void audioExport.cancel();void nativeAudio.stop();});
+  mainWindow.webContents.on('did-start-navigation',({isSameDocument,isMainFrame})=>{if(isMainFrame&&!isSameDocument){microphone.cancel();setExportAvailable(false);void audioExport.cancel();void nativeAudio.stop();}});
   await mainWindow.loadURL(`http://127.0.0.1:${musicPort}`);
   if(quitting)return;
   if(!fxBackground)try{await ensureConnect();}catch(error){if(smoke)throw error;}

@@ -4,7 +4,7 @@ function desktopAudio({binary,directory,onEvent,create=createNativeAudio}) {
  let active, candidate, applying, generation=0, configured=false, disturbed=false;
  const probes=new Set();
  function helper() {
-  const h=create({binary,onEvent:message=>{
+  const h=create({binary,directory,onEvent:message=>{
    if(h!==active)return;
    // Changing a shared CoreAudio clock can briefly stop the previous device.
    if(applying && ['deviceLost','outputDefaultChanged','disconnected'].includes(message.event)){

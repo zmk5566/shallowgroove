@@ -4,7 +4,7 @@ import type {LibraryRef,LibraryEntry} from '../model/user-library';
 import {libraryParameters} from './library-parameters';
 import {LiveClips,type Launch} from './live-clips';
 import {barRange,musicalPosition,meterMap} from '../model/meter';
-import {bpmAtTick,retimePosition} from '../model/tempo';
+import {bpmAtTick,retimePosition,MIN_BPM,MAX_BPM} from '../model/tempo';
 import {hardwareKey,type HardwareMapping} from '../model/hardware';
 import {secondsToTick,normalizedValue,physicalValue,type AutomationLane} from '../model/automation';
 import {FaustPolyDspGenerator,type FaustPolyAudioWorkletNode,type FaustDspFactory} from '@grame/faustwasm';
@@ -36,7 +36,7 @@ export class AudioEngine {
   for(const entry of this.hardwareValues.values())this.nativeHardware(entry.mapping,entry.value);
  }
  onNativeDevices?:()=>void;
- onPerformanceMidiControl?:(event:{deviceId:string;data:number[]})=>void;
+ onPerformanceMidiControl?:(event:{deviceId:string;data:number[];at?:number})=>void;
  onNativeMidi?:(data:number[],position:number,track?:number)=>void;
  private nativeChange=0;
  private webWasRunning=false;
@@ -109,8 +109,33 @@ export class AudioEngine {
   if(track==='master')return this.master;
   return this.effects?.returns[track]?.gain??null;
  }
+ private tapTimes:number[]=[];
+ private tempoTapped=false;
+ private mappedPerformanceBpm?:number;
  private performanceBpm?:number;
+ tapPerformanceClock(at=performance.now()){
+  if(this.performanceDsp!==true||!Number.isFinite(at))return;
+  const last=this.tapTimes.at(-1);
+  if(last!==undefined&&at<=last)return;
+  if(last!==undefined&&at-last>3000)this.tapTimes=[];
+  this.tapTimes.push(at);
+  if(this.tapTimes.length>5)this.tapTimes.shift();
+  if(this.tapTimes.length>=3){this.tempoTapped=true;this.applyPerformanceBpm(this.tapEstimate());}
+ }
+ private tapEstimate(){
+  const intervals=this.tapTimes.slice(1).map((time,i)=>time-this.tapTimes[i]).sort((a,b)=>a-b);
+  const sample=intervals.length===4?intervals.slice(1,-1):intervals;
+  const average=sample.reduce((sum,interval)=>sum+interval,0)/sample.length;
+  return Math.round(Math.max(MIN_BPM,Math.min(MAX_BPM,60000/average))*100)/100;
+ }
  setPerformanceBpm(value:number|undefined){
+  if(this.mappedPerformanceBpm===value)return;
+  this.mappedPerformanceBpm=value;
+  if(value===undefined&&this.tempoTapped)return;
+  this.tempoTapped=false;
+  this.applyPerformanceBpm(value);
+ }
+ private applyPerformanceBpm(value:number|undefined){
   if(this.performanceBpm===value)return;
   this.performanceBpm=value;
   if(this.performanceDsp===true){
@@ -227,23 +252,57 @@ export class AudioEngine {
  private dspClock=0;
  private dspFade=0;
  private resumeAfterPerformance=false;
+ private quarterClock={beat:0,at:0,bpm:120,numerator:4,denominator:4};
+ get performanceBeat(){
+  const c=this.quarterClock;
+  return this.performanceDsp===true?c.beat+(performance.now()-c.at)*c.bpm/60000:0;
+ }
+ get performanceBeatUnit(){return 4/this.quarterClock.denominator;}
+ get performanceBarBeats(){return this.quarterClock.numerator*4/this.quarterClock.denominator;}
+ readPerformanceClock(){
+  if(this.performanceDsp===true){
+   const {numerator,denominator,bpm}=this.quarterClock;
+   const count=this.tapTimes.length;
+   const tap=count&&performance.now()-this.tapTimes[count-1]<=3000?{count,bpm:count>1?this.tapEstimate():undefined}:undefined;
+   return {beat:this.performanceBeat,numerator,denominator,bpm,running:true,...(tap?{tap}:{})};
+  }
+  const project=this.timingProject??this.project;
+  const meter=project?musicalPosition(project,secondsToTick(project,this.position)):undefined;
+  return {beat:0,numerator:meter?.numerator??4,denominator:meter?.denominator??4,bpm:this.bpm,running:false};
+ }
+ resetPerformanceClock(){
+  if(this.performanceDsp!==true)return;
+  this.clearClicks();
+  this.quarterClock.beat=0;this.quarterClock.at=performance.now();
+  this.dspBeat=0;
+  this.syncPerformanceClock(true,true);
+ }
  private dspBeat=0;
- private nextDspBeat=0;
  private nativeClockKey='';
- syncPerformanceClock(force=false){
+ syncPerformanceClock(force=false,reset=false){
   if(this.performanceDsp===null||!this.project)return;
   const project=this.timingProject??this.project;
   const meter=musicalPosition(project,secondsToTick(project,this.position)),bpm=this.bpm;
+  const previous=this.quarterClock,beat=this.performanceBeat;
+  const changed=previous.bpm!==bpm||previous.numerator!==meter.numerator||previous.denominator!==meter.denominator;
+  if(changed){
+   this.quarterClock={beat,at:performance.now(),bpm,numerator:meter.numerator,denominator:meter.denominator};
+   if(!this.native&&this.context){
+    for(const [click,when] of this.clicks)if(when>this.context.currentTime)click.stop();
+    this.dspBeat=reset?0:Math.ceil(beat*meter.denominator/4);
+   }
+  }
   if(this.native){
    const msg={op:'performanceDsp',active:true,enabled:this.performanceDsp,bpm,beats:meter.numerator,unit:meter.denominator,click:this.metronome};
    const key=JSON.stringify(msg);
-   if(force||key!==this.nativeClockKey){this.nativeClockKey=key;this.native.send(msg);}
+   if(force||key!==this.nativeClockKey){this.nativeClockKey=key;this.native.send(reset?{...msg,reset:true}:msg);}
   }else if(this.performanceDsp&&this.context?.state==='running'){
-   const now=this.context.currentTime,interval=60/bpm*4/meter.denominator;
-   if(this.nextDspBeat<now)this.nextDspBeat=now;
-   while(this.nextDspBeat<=now+.055){
-    if(this.metronome)this.clickAt(this.context,this.nextDspBeat,this.dspBeat%meter.numerator===0);
-    this.dspBeat++;this.nextDspBeat+=interval;
+   const now=this.context.currentTime,beatLength=4/meter.denominator;
+   this.dspBeat=Math.max(this.dspBeat,Math.floor(beat/beatLength));
+   for(;;this.dspBeat++){
+    const delay=(this.dspBeat*beatLength-beat)*60/bpm;
+    if(delay>.055)break;
+    if(this.metronome)this.clickAt(this.context,now+Math.max(0,delay),this.dspBeat%meter.numerator===0);
    }
   }
  }
@@ -251,7 +310,7 @@ export class AudioEngine {
   if(this.performanceDsp===state)return;
   window.clearInterval(this.dspClock);window.clearTimeout(this.dspFade);
   if(this.performanceDsp===null)this.resumeAfterPerformance=this.context?.state==='running';
-  this.setPerformanceBpm(undefined);
+  this.tapTimes=[];this.tempoTapped=false;this.mappedPerformanceBpm=undefined;this.applyPerformanceBpm(undefined);
   this.performanceDsp=state;this.clearClicks();
   const ctx=this.context;
   if(state===null){
@@ -267,8 +326,9 @@ export class AudioEngine {
     if(this.performanceDsp===false&&!this.native){this.stop(false);void ctx.suspend().catch(()=>{});}
    },16);
   }
-  this.dspBeat=0;this.nextDspBeat=ctx?.currentTime??0;
-  this.syncPerformanceClock(true);
+  this.quarterClock={beat:0,at:performance.now(),bpm:this.bpm,numerator:4,denominator:4};
+  this.dspBeat=0;
+  this.syncPerformanceClock(true,state);
   if(state)this.dspClock=window.setInterval(()=>this.syncPerformanceClock(),25);
  }
  async resumeAudio(){
@@ -610,14 +670,20 @@ export class AudioEngine {
  }
  metronome=false;
  private clickUntil=0;
- private clicks=new Set<OscillatorNode>();
- setMetronome(enabled:boolean){this.native?.send({op:'metronome',enabled});this.metronome=enabled;this.clearClicks();}
- private clearClicks(){for(const click of this.clicks)click.stop();this.clicks.clear();this.clickUntil=0;}
+ private clicks=new Map<OscillatorNode,number>();
+ setMetronome(enabled:boolean){
+  this.native?.send({op:'metronome',enabled});this.metronome=enabled;this.clearClicks();
+  if(enabled&&!this.native&&this.performanceDsp===true){
+   this.dspBeat=Math.ceil(this.performanceBeat*this.quarterClock.denominator/4);
+   this.syncPerformanceClock();
+  }
+ }
+ private clearClicks(){for(const click of this.clicks.keys())click.stop();this.clicks.clear();this.clickUntil=0;}
  private clickAt(ctx:AudioContext,when:number,accent:boolean){
      const osc=ctx.createOscillator(),gain=ctx.createGain();
      osc.frequency.value=accent?1500:950;
      gain.gain.setValueAtTime(.12,when);gain.gain.exponentialRampToValueAtTime(.0001,when+.045);
-     osc.connect(gain).connect(ctx.destination);this.clicks.add(osc);
+     osc.connect(gain).connect(ctx.destination);this.clicks.set(osc,when);
      osc.onended=()=>{this.clicks.delete(osc);osc.disconnect();gain.disconnect();};
      osc.start(when);osc.stop(when+.05);
  }

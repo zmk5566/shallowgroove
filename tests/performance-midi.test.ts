@@ -209,3 +209,68 @@ test('OSC triggers isolate named endpoints and release held notes when a node is
   router.oscTrigger('/hit');tick(6);assert.deepEqual(sent.slice(2),[[1,144,60,100],[6,128,60,0]]);
  }finally{router.stop();}
 });
+
+test('clock reset fires on a fresh press and ignores a held button',()=>{
+ let count=0;
+ const router=new PerformanceMidi(()=>{},()=>0,undefined,()=>count++);
+ const graph:PerformanceGraph={nodes:[{id:'b',kind:'knob',name:'Button'},{id:'c',kind:'clock',name:'Clock'}],
+  layout:{},links:[],routes:[{id:'binding',source:'b',target:'c',input:'reset'}]};
+ const sample=(b:number)=>router.sync(graph,[],{b},120,[],-1);
+ try{
+  sample(1);assert.equal(count,0);
+  sample(0);sample(1);sample(1);assert.equal(count,1);
+  sample(0);sample(1);assert.equal(count,2);
+ }finally{router.stop();}
+});
+
+test('keyboard combines local keys, AI phrases and physical MIDI while maintaining note ownership',()=>{
+ const sound:number[][]=[],visual:number[][]=[],heard:number[][]=[];
+ const router=new PerformanceMidi((track,data)=>sound.push([track,...data]),()=>0,
+  (_,data)=>heard.push(data),undefined,undefined,(_,data)=>visual.push(data));
+ const graph:PerformanceGraph={
+  nodes:[{id:'keys',kind:'keyboard',name:'Keys'},
+   {id:'instrument',kind:'effect',device:'instrument',trackId:'track',name:'Synth'},
+   {id:'physical',kind:'midi-input',midiDeviceId:'device',name:'Controller'},
+   {id:'ai',kind:'ai-accompaniment',name:'Accompaniment',context:''},
+   {id:'listener',kind:'ai-call-response',name:'Answer',context:''}],
+  links:[],layout:{},routes:[
+   {id:'in',source:'ai',target:'keys',input:'midi'},
+   {id:'physical-in',source:'physical',target:'keys',input:'midi'},
+   {id:'out',source:'keys',target:'instrument',input:'midi'},
+   {id:'listen',source:'keys',target:'listener',input:'midi'}]
+ };
+ const sync=()=>router.sync(graph,[{id:'track',midi_channel:3}],{},120,[],-1);
+ try{
+  assert.deepEqual(sync(),[]);
+  router.keyboardMidi('keys',[144,60,90]);router.generatedMidi('ai',[144,60,80]);
+  router.inputKeyboardDevice('device',[148,64,100]);router.inputKeyboardDevice('wrong-device',[144,65,100]);
+  router.keyboardMidi('keys',[128,60,0]);
+  assert.deepEqual(sound,[[0,146,60,90],[0,146,64,100]]);
+  assert.deepEqual(visual,[[144,60,80],[144,64,100]]);
+  router.inputKeyboardDevice('device',[180,11,40]);
+  router.disconnect('device');
+  graph.routes=graph.routes!.filter(r=>r.id!=='in');sync();
+  assert.deepEqual(heard,[[144,60,90],[144,64,100],[176,11,40],[128,64,0],[128,60,0]]);
+  assert.deepEqual(visual.slice(-2),[[128,64,0],[128,60,0]]);
+  router.keyboardMidi('keys',[144,67,100]);graph.routes=graph.routes.filter(r=>r.id!=='out');sync();
+  assert.deepEqual(sound.slice(-2),[[0,146,67,100],[0,130,67,0]]);
+  router.stop();assert.deepEqual(heard.at(-1),[128,67,0]);
+ }finally{router.stop();}
+});
+
+test('an open gate starts its note through the keyboard on the first routing frame',()=>{
+ const sent:number[][]=[];
+ const router=new PerformanceMidi((_,data)=>sent.push(data));
+ const graph:PerformanceGraph={nodes:[
+  {id:'hold',kind:'switch',manualValue:1,name:'Hold'},
+  {id:'note',kind:'note',name:'Note',pitch:62,velocity:96,lengthMs:150},
+  {id:'keys',kind:'keyboard',name:'Keys'},
+  {id:'synth',kind:'effect',name:'Synth',device:'instrument',trackId:'a'}],
+  links:[],layout:{},routes:[{id:'gate',source:'hold',input:'gate',target:'note'},
+   {id:'toKeys',source:'note',input:'midi',target:'keys'},{id:'out',source:'keys',input:'midi',target:'synth'}]};
+ try{
+  router.sync(graph,[{id:'a',midi_channel:1}],{hold:1},120,[],-1);
+  router.sync(graph,[{id:'a',midi_channel:1}],{hold:0},120,[],-1);
+  assert.deepEqual(sent,[[144,62,96],[128,62,0]]);
+ }finally{router.stop();}
+});

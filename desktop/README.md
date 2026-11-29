@@ -139,3 +139,23 @@ The browser check uses the built assets and isolated browser storage. Set
 Playwright browser is not installed. It also captures `build/project-welcome.png`.
 
 Windows v0.3.11: Connect falls back to an OS-assigned loopback port when its preferred port is occupied or denied (WSAEACCES 10013). An unavailable fallback still fails explicitly.
+
+## Native Performance spectral centroid
+
+Open **Live Audio · Envelope & Brightness** from the desktop welcome screen.
+With Native selected under Audio / MIDI, enable DSP to use the default audio input.
+The example feeds a track's delay insert into Audio Out, maps the RMS envelope
+to a knob, and plots spectral centroid in Hz. Disconnect Audio Out to keep
+the analysis running without monitoring the input.
+
+The optional spectral centroid source uses Python with librosa in a separate process.
+Install the worker dependencies with `python -m pip install -r desktop/requirements-mir.txt`
+in your chosen virtual environment. Set `SHALLOWGROOVE_MIR_PYTHON` to that
+environment's Python executable before launching ShallowGroove. For launches
+from Finder or Explorer, create the environment in the Electron userData folder
+under `mir-venv`. The desktop app also checks the active virtual or Conda
+environment, then Python on PATH. Audio input routing and the amplitude envelope
+run entirely in the native engine.
+
+To verify these routes with two generated tones, build the native helper and run
+`node --experimental-strip-types scripts/check-performance-input.mjs` from the repository root.

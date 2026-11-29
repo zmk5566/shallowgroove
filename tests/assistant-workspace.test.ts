@@ -25,7 +25,7 @@ test('inspect any studio view, including positions, current viewport, source and
  assert.deepEqual(read('controls').items,[{trackId:'t',device:'fx',address:'/gain',min:0,max:1}]);
  assert.deepEqual(read('links').items,[{id:'map',liveValue:0.2}]);
  const page=inspectWorkspace(workspace,{section:'nodes',limit:1});
- assert.deepEqual(page.items,[{id:'k',kind:'knob',position:{x:14,y:25},liveValue:0.7}]);
+ assert.deepEqual(page.items,[{id:'k',kind:'knob',panelTile:{visible:true,x:12,y:12,width:320,height:224},position:{x:14,y:25},liveValue:0.7}]);
  assert.equal(page.nextOffset,1);
  assert.equal(inspectWorkspace(workspace,{section:'nodes',offset:1}).nextOffset,null);
  assert.throws(()=>inspectWorkspace(workspace,{limit:0}));
@@ -49,7 +49,7 @@ test('real DSH tool calls send typed graph edits, view navigation and inspection
   ['inspect_workspace',{section:'osc'},{action:'inspect_workspace',section:'osc'}],
   ['inspect_workspace',{section:'nodes'},{action:'inspect_workspace',section:'nodes'}],
   ['set_workspace_view',{view:'performance'},{action:'set_workspace_view',view:'performance'}],
-  ...[['put_node',{node}],['move_node',{id:'k',x:50,y:70}],['remove_node',{id:'k'}],['put_link',{link}],['remove_link',{id:'m'}],['put_route',{route:workspace.performance.graph.routes[0]}],['remove_route',{id:'r'}],['put_node',{node:{id:'n',name:'Note',kind:'note',pitch:64,velocity:100,lengthMs:250}}],['put_node',{node:{id:'p',name:'Pulse',kind:'retrigger',enabled:true,division:.5,timing:'free',intervalMs:250}}],['put_node',{node:{id:'r1',name:'Range',kind:'remap',manualValue:65,inMin:0,inMax:1,outMin:90,outMax:50}}],...[
+  ...[['set_panel_tile',{id:'k',x:20,y:20,width:300,height:150,visible:true}],['put_node',{node}],['move_node',{id:'k',x:50,y:70}],['remove_node',{id:'k'}],['put_link',{link}],['remove_link',{id:'m'}],['put_route',{route:workspace.performance.graph.routes[0]}],['remove_route',{id:'r'}],['put_node',{node:{id:'n',name:'Note',kind:'note',pitch:64,velocity:100,lengthMs:250}}],['put_node',{node:{id:'p',name:'Pulse',kind:'retrigger',enabled:true,division:.5,timing:'free',intervalMs:250}}],['put_node',{node:{id:'r1',name:'Range',kind:'remap',manualValue:65,inMin:0,inMax:1,outMin:90,outMax:50}}],...[
     {id:'mc',kind:'midi-control',name:'Wheel',midiDeviceId:'in',channel:2,message:'cc',controller:1},
     {id:'q',kind:'scale',name:'Scale',root:3,scale:'minor',manualValue:60},
     {id:'g',kind:'threshold',name:'Gate',low:.2,high:.8,manualValue:0}

@@ -15,3 +15,25 @@ test('project tempo tool exposes a numeric BPM and optional MIDI reset',()=>{
 });
 test('bulk transpose schema requires a revision and integer semitones; compact inspection is exposed',()=>{const tools=buildMusicTools(),transpose=tools.find(t=>t.name==='transpose_notes')!,inspect=tools.find(t=>t.name==='inspect_notes')!;assert.deepEqual(validateJsonSchemaValue(transpose.parameters,{channel:'8',revision:'r',semitones:-12},''),[]);for(const input of [{semitones:-12},{revision:'r',semitones:-12.5}])assert.ok(validateJsonSchemaValue(transpose.parameters,input,'').length);assert.deepEqual(validateJsonSchemaValue(inspect.parameters,{summaryOnly:true},''),[]);});
 test('bar processing tools expose compact native operations and reject missing scope',()=>{const tools=buildMusicTools(),transform=tools.find(t=>t.name==='transform_notes')!;assert.deepEqual(validateJsonSchemaValue(transform.parameters,{bar:2,revision:'r',operation:'quantize',gridTicks:24},''),[]);for(const input of [{revision:'r',operation:'delete'},{bar:2,operation:'delete'},{bar:2,revision:'r',operation:'unknown'}])assert.ok(validateJsonSchemaValue(transform.parameters,input,'').length);});
+
+test('assistant graph tools support creating a Clock and wiring its reset input',()=>{
+ const tools=buildMusicTools();
+ const putNode=tools.find(t=>t.name==='put_performance_node')!;
+ const putRoute=tools.find(t=>t.name==='put_performance_route')!;
+ assert.deepEqual(validateJsonSchemaValue(putNode.parameters,{node:{id:'clock',kind:'clock',name:'Clock'}},''),[]);
+ assert.deepEqual(validateJsonSchemaValue(putRoute.parameters,{route:{id:'wire',source:'pedal',target:'clock',input:'reset'}},''),[]);
+});
+
+test('assistant can create and route a virtual keyboard',()=>{
+ const tools=buildMusicTools(),node=tools.find(t=>t.name==='put_performance_node')!,route=tools.find(t=>t.name==='put_performance_route')!;
+ assert.deepEqual(validateJsonSchemaValue(node.parameters,{node:{id:'keys',name:'Solo keys',kind:'keyboard',octave:-1,velocity:80}},''),[]);
+ assert.deepEqual(validateJsonSchemaValue(route.parameters,{route:{id:'listen',source:'ai',target:'keys',input:'midi'}},''),[]);
+ assert.ok(validateJsonSchemaValue(node.parameters,{node:{id:'keys',name:'Keys',kind:'keyboard',octave:0.5}},'').length);
+});
+
+test('assistant can author and update asymmetric call-response turns',()=>{
+ const schema=buildMusicTools().find(t=>t.name==='put_performance_node')!.parameters;
+ const node={id:'reply',name:'Reply',kind:'ai-call-response',context:'',humanBars:3,replyBars:8,quantize:'1/8T'};
+ assert.deepEqual(validateJsonSchemaValue(schema,{node},''),[]);
+ assert.ok(validateJsonSchemaValue(schema,{node:{...node,quantize:'1/64'}},'').length);
+});

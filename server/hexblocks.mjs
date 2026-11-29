@@ -45,7 +45,7 @@ export function attachHexblocks(server,env={}){
      }
      if(['hello','module_info'].includes(e.type))mod.name=String(e.id||e.uid).slice(0,120);
      if(e.type==='descriptor'&&e.data&&typeof e.data==='object'&&!Array.isArray(e.data)){
-      const d=e.data;mod.descriptor={...d,name:typeof d.name==='string'?d.name.slice(0,120):undefined,nm:typeof d.nm==='string'?d.nm.slice(0,120):undefined,channels:Array.isArray(d.channels)?d.channels.filter(ch=>ch&&Number.isInteger(ch.id)&&ch.id>=0&&ch.id<=255).slice(0,256).map(ch=>({id:ch.id,label:String(ch.label||ch.id).slice(0,80),min:Number.isFinite(ch.min)?ch.min:undefined,max:Number.isFinite(ch.max)?ch.max:undefined,...(typeof ch.context==='string'?{context:ch.context.slice(0,2000)}:{}),...(ch.derived===true?{derived:true}:{})})):[]};
+      const d=e.data;mod.descriptor={...d,name:typeof d.name==='string'?d.name.slice(0,120):undefined,nm:typeof d.nm==='string'?d.nm.slice(0,120):undefined,channels:Array.isArray(d.channels)?d.channels.filter(ch=>ch&&Number.isInteger(ch.id)&&ch.id>=0&&ch.id<=255).slice(0,256).map(ch=>({id:ch.id,label:String(ch.label||ch.id).slice(0,80),min:Number.isFinite(ch.min)?ch.min:undefined,max:Number.isFinite(ch.max)?ch.max:undefined,...(typeof ch.context==='string'?{context:ch.context.slice(0,2000)}:{}),...(Number.isInteger(ch.midiPitch)&&ch.midiPitch>=0&&ch.midiPitch<=127?{midiPitch:ch.midiPitch}:{}),...(ch.derived===true?{derived:true}:{})})):[]};
      }
      if(['hello','topology','face_swap'].includes(e.type)){mod.parent=e.parent_uid??e.new_parent_uid??null;mod.face=e.parent_face??e.new_parent_face;mod.hub=e.parent_is_hub??e.new_parent_is_hub;}
      publish(snapshot());return;

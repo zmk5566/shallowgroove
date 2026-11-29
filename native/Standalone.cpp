@@ -53,6 +53,7 @@ uint32_t automationId(const var& source){
 struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce::Timer{
  bool headless;
  Timeline timeline;
+ PerformanceAudio liveAudio;
  std::mutex lock;
  juce::AudioDeviceManager manager;
  std::vector<std::unique_ptr<juce::MidiInput>> inputs;
@@ -72,11 +73,12 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
  struct Monitored {
   int track; Midi note;double time;
   String controllerDevice;
+  double receivedAtMs=0;
   var event()const{
    auto o=object();put(o,"event","midi");
    if(track>=0)put(o,"track",track);
    if(controllerDevice.isNotEmpty())put(o,"deviceId",controllerDevice);
-   put(o,"status",int(note.status));put(o,"data1",int(note.data1));put(o,"data2",int(note.data2));put(o,"position",time);
+   put(o,"status",int(note.status));put(o,"data1",int(note.data1));put(o,"data2",int(note.data2));put(o,"position",time);put(o,"receivedAtMs",receivedAtMs);
    return o;
   }
  };
@@ -94,14 +96,14 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
   if(!headless){manager.addAudioCallback(this);startTimerHz(25);}
  }
  ~NativeHost()override{stopTimer();inputs.clear();if(!headless)manager.removeAudioCallback(this);}
- void configureOutput(const OutputRequest& selection){
+ void configureOutput(const OutputRequest& selection,bool inputEnabled,bool keepFormat=false){
   if(headless){
    if(selection.name.isNotEmpty()||(selection.rate&&selection.rate!=timeline.rate)||(selection.buffer&&selection.buffer!=512))
     throw std::runtime_error("Output unavailable in offline renderer");
    return;
   }
   OutputCatalog catalog(manager);
-  const auto options=catalog.options(selection.name,manager.getCurrentAudioDevice());
+  const auto options=catalog.options(keepFormat&&openedOutput.isNotEmpty()?openedOutput:selection.name,manager.getCurrentAudioDevice());
   if(options.name.isEmpty())throw std::runtime_error("No default audio output available");
   if(selection.rate&&!options.rates.contains(selection.rate))throw std::runtime_error("Sample rate unavailable on this output");
   if(selection.buffer&&!options.buffers.contains(selection.buffer))throw std::runtime_error("Buffer size unavailable on this output");
@@ -112,29 +114,37 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
   }
   juce::AudioDeviceManager::AudioDeviceSetup setup;
   setup.outputDeviceName=options.name;setup.sampleRate=selection.rate;setup.bufferSize=selection.buffer;
-  auto error=manager.initialise(0,2,nullptr,false,{},&setup);
+  if(keepFormat&&wasOpen){setup.sampleRate=previous.sampleRate;setup.bufferSize=previous.bufferSize;setup.outputDeviceName=openedOutput;}
+  if(inputEnabled){
+   auto names=catalog.type.getDeviceNames(true);
+   setup.inputDeviceName=catalog.type.hasSeparateInputsAndOutputs()?names[catalog.type.getDefaultDeviceIndex(true)]:setup.outputDeviceName;
+   if(setup.inputDeviceName.isEmpty())throw std::runtime_error("No default audio input available");
+  }
+  auto error=manager.initialise(inputEnabled?2:0,2,nullptr,false,{},&setup);
   auto* device=manager.getCurrentAudioDevice();
-  if(error.isEmpty()&&(!device||!device->isOpen()||device->getName()!=options.name
+  if(error.isEmpty()&&(!device||!device->isOpen()||device->getName()!=setup.outputDeviceName
+      ||(inputEnabled&&device->getActiveInputChannels().isZero())
+      ||(keepFormat&&wasOpen&&(previous.sampleRate!=device->getCurrentSampleRate()||previous.bufferSize!=device->getCurrentBufferSizeSamples()))
       ||(selection.rate&&selection.rate!=device->getCurrentSampleRate())
       ||(selection.buffer&&selection.buffer!=device->getCurrentBufferSizeSamples())))
    error="Audio driver did not apply the requested settings";
   if(error.isNotEmpty()){
    if(wasOpen){
-    auto rollback=manager.setAudioDeviceSetup(previous,false);
+    auto rollback=manager.initialise(previous.inputChannels.countNumberOfSetBits(),2,nullptr,false,{},&previous);
     if(rollback.isNotEmpty())error+="; restoring previous output failed: "+rollback;
     else lost=false;
    }else manager.closeAudioDevice();
    throw std::runtime_error(error.toStdString());
   }
   unhealthySince=0;openedRate=device->getCurrentSampleRate();openedBuffer=device->getCurrentBufferSizeSamples();
-  preference=selection;openedOutput=options.name;announcedDefault.clear();outputProblem=false;triedOutput=true;lost=false;deviceError.clear();
+  preference=selection;openedOutput=setup.outputDeviceName;announcedDefault.clear();outputProblem=false;triedOutput=true;lost=false;deviceError.clear();
   std::lock_guard guard(lock);
   if(timeline.tracks.empty())timeline.rate=device->getCurrentSampleRate();
  }
  void ensureOutput(){
   if(headless||triedOutput)return;
   triedOutput=true;
-  try{configureOutput({});}catch(const std::exception& e){deviceError=String::fromUTF8(e.what());}
+  try{configureOutput({},liveAudio.config.enabled);}catch(const std::exception& e){deviceError=String::fromUTF8(e.what());}
  }
  var devices(){
   auto o=object();juce::Array<var> list;
@@ -160,7 +170,9 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
    }else{
     announcedDefault.clear();
     const bool present=catalog.type.getDeviceNames(false).contains(openedOutput);
-    const bool healthy=present&&current&&current->getName()==openedOutput&&current->isOpen()&&callbackRunning
+    const bool inputHealthy=!liveAudio.config.enabled||(current&&!current->getActiveInputChannels().isZero()
+      &&catalog.type.getDeviceNames(true).contains(manager.getAudioDeviceSetup().inputDeviceName));
+    const bool healthy=inputHealthy&&present&&current&&current->getName()==openedOutput&&current->isOpen()&&callbackRunning
       &&current->getCurrentSampleRate()==openedRate&&current->getCurrentBufferSizeSamples()==openedBuffer;
     // CoreAudio deliberately stops its callback and reopens it on a 100 ms
     // JUCE timer after rate or buffer changes. Match the resumed stream.
@@ -168,7 +180,7 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
     if(healthy)unhealthySince=0;
     else if(!unhealthySince)unhealthySince=now;
     if(!outputProblem&&(!present||(!healthy&&now-unhealthySince>=750))){
-     outputProblem=true;deviceError="Audio output changed or disconnected";
+     outputProblem=true;deviceError=inputHealthy?"Audio output changed or disconnected":"Audio input disconnected";
      {std::lock_guard guard(lock);timeline.stop();}
      auto event=object();put(event,"event","deviceLost");put(event,"error",deviceError);send(event);
     }
@@ -197,18 +209,72 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
  void audioDeviceAboutToStart(juce::AudioIODevice* d) override{
   callbackRunning=true;const auto rate=d->getCurrentSampleRate(),was=deviceRate.exchange(rate);
   if(was>0&&rate!=was)lost=true;
+  std::lock_guard guard(lock);liveAudio.resetCapture();
  }
- void audioDeviceStopped() override{callbackRunning=false;lost=true;}
+ void audioDeviceStopped() override{callbackRunning=false;lost=true;std::lock_guard guard(lock);liveAudio.resetCapture();}
  void audioDeviceError(const String&) override{callbackRunning=false;lost=true;}
- void audioDeviceIOCallbackWithContext(const float* const*,int,float* const* out,int channels,int n,const juce::AudioIODeviceCallbackContext&)override{
+ void audioDeviceIOCallbackWithContext(const float* const* in,int inputChannels,float* const* out,int channels,int n,const juce::AudioIODeviceCallbackContext&)override{
   juce::ScopedNoDenormals safe;
   for(int i=0;i<channels;++i)if(out[i])std::fill_n(out[i],n,0.f);
   std::unique_lock guard(lock,std::try_to_lock);
   if(guard&&channels>=2&&out[0]&&out[1]&&deviceRate.load()==timeline.rate){
-   timeline.render(out[0],out[1],n);float peak=0;
+   const float *left=nullptr,*right=nullptr;
+   for(int i=0;i<inputChannels;++i)if(in[i]){if(!left)left=in[i];else{right=in[i];break;}}
+   renderInput(out[0],out[1],n,false,left,right?right:left);
+   float peak=0;
    for(int i=0;i<n;++i)peak=std::max({peak,std::abs(out[0][i]),std::abs(out[1][i])});
    outputPeak.store(peak,std::memory_order_relaxed);
   }
+ }
+ void renderInput(float* outL,float* outR,int n,bool offline,const float* inL,const float* inR){
+  if(inL&&inR&&timeline.performance&&timeline.dsp)liveAudio.capture(inL,inR,n);
+  timeline.render(outL,outR,n,offline,&liveAudio,inL,inR);
+ }
+ static const Effect& liveEffect(const Rack& rack,const std::string& id){
+  for(const auto& fx:rack.effects)if(fx.id==id)return fx;
+  throw std::runtime_error("Unknown live audio effect: "+id);
+ }
+ void configureLiveAudio(const var& q){
+  auto config=PerformanceAudioConfig::parse(q);
+  PerformanceAudio::Effects effects;
+  for(const auto& key:config.racks){
+   if(!config.enabled)continue;
+   const auto& fx=liveEffect(timeline.track(int(key.first)).rack,key.second);
+   if(!config.monitor)continue;
+   auto existing=liveAudio.effects.find(key);
+   effects[key]=existing!=liveAudio.effects.end()?existing->second:PerformanceAudio::makeEffect(fx,timeline.rate);
+  }
+  auto* device=manager.getCurrentAudioDevice();
+  const bool capturing=device&&!device->getActiveInputChannels().isZero();
+  if(!headless&&config.enabled!=capturing){
+   configureOutput(preference,config.enabled,true);
+  }
+  PerformanceAudio::Effects old;
+  std::lock_guard guard(lock);
+  old.swap(liveAudio.effects);
+  liveAudio.set(std::move(config),std::move(effects),timeline.rate);
+ }
+ var readLiveAudio(){
+  int window=0;
+  std::array<float,8192> mono;
+  auto out=object();
+  {
+   std::lock_guard guard(lock);
+   put(out,"position",juce::int64(liveAudio.position));put(out,"sampleRate",timeline.rate);
+   const auto& c=liveAudio.config;
+   if(c.enabled&&c.envelope)put(out,"envelope",std::sqrt(liveAudio.meanSquare));
+   if(c.enabled&&c.centroid&&liveAudio.filled==c.windowSize){
+    window=c.windowSize;
+    auto mid=std::copy_n(liveAudio.ring.data()+liveAudio.write,window-liveAudio.write,mono.begin());
+    std::copy_n(liveAudio.ring.data(),liveAudio.write,mid);
+   }
+  }
+  if(window){
+   juce::MemoryOutputStream stream;
+   for(int i=0;i<window;++i)stream.writeFloat(mono[i]);
+   put(out,"pcm",juce::Base64::toBase64(stream.getData(),stream.getDataSize()));
+  }
+  return out;
  }
  void refreshRoutes(){
   std::set<Route> wanted;
@@ -237,6 +303,7 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
   if(input)receiveMidi(input->getIdentifier(),m);
  }
  void receiveMidi(const String& id,const juce::MidiMessage& m){
+  const double receivedAtMs=double(juce::Time::currentTimeMillis());
   const int sz=m.getRawDataSize();const auto* bytes=m.getRawData();
   if(sz<1||sz>3||bytes[0]<0x80||bytes[0]>=0xf0)return;
   std::lock_guard guard(lock);
@@ -256,8 +323,9 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
   }
   const int recordTrack=monitoring&&monitorTrack<timeline.tracks.size()?int(monitorTrack):-1;
   const auto capture=captureMidi(note.status,recordTrack);
-  if(capture.needed()&&receivedCount<received.size())
-   received[receivedCount++]={capture.track,note,timeline.frame/timeline.rate,capture.controller?id:String()};
+  const bool performanceInput=timeline.performance&&timeline.dsp;
+  if((capture.needed()||performanceInput)&&receivedCount<received.size())
+   received[receivedCount++]={capture.track,note,timeline.frame/timeline.rate,(performanceInput||capture.controller)?id:String(),receivedAtMs};
  }
  void selectInputs(const var& request){
   const auto* ids=request["ids"].getArray();if(!ids)throw std::runtime_error("Missing MIDI input IDs");
@@ -289,7 +357,18 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
    bus.core=std::make_unique<Core>();bus.core->load(bus.rack,rate);
   }
   next.setupScratch();
-  {std::lock_guard guard(lock);std::swap(next,timeline);receivedCount=0;activeRoutes.clear();refreshRoutes();}
+  auto config=liveAudio.config;
+  PerformanceAudio::Effects effects,old;
+  std::erase_if(config.racks,[&](const auto& key){
+   if(key.first>=next.tracks.size())return true;
+   for(const auto& fx:next.tracks[key.first].rack.effects)if(fx.id==key.second){
+    if(config.enabled&&config.monitor)effects[key]=PerformanceAudio::makeEffect(fx,rate);
+    return false;
+   }
+   return true;
+  });
+  {std::lock_guard guard(lock);std::swap(next,timeline);old.swap(liveAudio.effects);liveAudio.resetCapture();
+   liveAudio.set(std::move(config),std::move(effects),rate);receivedCount=0;activeRoutes.clear();refreshRoutes();}
  }
  void play(const var& q){
   const auto* rows=q["events"].getArray();
@@ -316,6 +395,8 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
  }
  var command(const var& q){
   const auto op=text(q,"op");auto out=object();
+  if(op=="performanceAudio"){configureLiveAudio(q);return out;}
+  if(op=="performanceAudioRead")return readLiveAudio();
   if(op=="outputOptions"){
    auto name=OutputRequest::deviceName(q["device"]);
    if(headless){if(name.isNotEmpty())throw std::runtime_error("Unknown offline output");OutputCatalog::Options o;o.rates.add(timeline.rate);o.buffers.add(512);return o.json();}
@@ -326,15 +407,24 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
    if(!headless){manager.closeAudioDevice();deviceRate=0;lost=false;}
    return out;
   }
-  if(op=="configureOutput"){configureOutput(OutputRequest::parse(q["output"]));return devices();}
+  if(op=="configureOutput"){configureOutput(OutputRequest::parse(q["output"]),liveAudio.config.enabled);return devices();}
   if(op=="load"||op=="status")ensureOutput();
   if(op=="load"){load(q);juce::Array<var> params;for(const auto& t:timeline.tracks){juce::Array<var> set;for(const auto& p:t.core->parameters())set.add(json(p));params.add(set);}put(out,"parameters",params);return out;}
   if(op=="replaceRack"){
    auto index=timeline.targetIndex(q["track"]);auto& target=timeline.target(index);
    if(!target.core)throw std::runtime_error("Missing native rack");
    bool bus=index>=timeline.tracks.size();auto spec=rack(q["preset"],bus);
+   PerformanceAudio::Effects replacements,retired;
+   for(const auto& [key,core]:liveAudio.effects)if(key.first==index){
+    for(const auto& fx:spec.effects)if(fx.id==key.second)replacements[key]=PerformanceAudio::makeEffect(fx,timeline.rate);
+   }
    target.core->load(spec,timeline.rate);
    {std::lock_guard guard(lock);target.rack=std::move(spec);
+    for(auto it=liveAudio.effects.begin();it!=liveAudio.effects.end();){
+     if(it->first.first==index)retired.insert(liveAudio.effects.extract(it++));
+     else ++it;
+    }
+    liveAudio.effects.merge(replacements);
     target.emptyReturn=bus&&index<timeline.tracks.size()+2&&target.rack.effects.empty();}
    juce::Array<var> params;
    for(const auto& p:target.core->parameters())params.add(json(p));
@@ -372,11 +462,15 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
    std::lock_guard guard(lock);
    const bool active=q["active"],enabled=active&&bool(q["enabled"]);
    if(active&&timeline.playing)throw std::runtime_error("Stop transport before entering Performance");
-   if(enabled&&!timeline.dsp){timeline.stop();timeline.beatPhase=1;timeline.performanceBeat=0;}
+   if(enabled&&!timeline.dsp)timeline.stop();
+   if(enabled&&(!timeline.dsp||bool(q["reset"]))){timeline.performanceQuarter=0;timeline.nextPerformanceBeat=0;timeline.metronome.age=-1;}
    timeline.performance=active;timeline.dsp=enabled;
    if(!active){timeline.stop();timeline.outputGain=1;}
    timeline.performanceBpm=number(q["bpm"],1,6e7);
-   timeline.performanceBeats=int(number(q["beats"],1,255));timeline.performanceUnit=int(number(q["unit"],1,1024));
+   timeline.performanceBeats=int(number(q["beats"],1,255));
+   int unit=int(number(q["unit"],1,1024));
+   if(unit!=timeline.performanceUnit)timeline.nextPerformanceBeat=int64_t(std::ceil(timeline.performanceQuarter*unit/4));
+   timeline.performanceUnit=unit;
    timeline.metronome.enabled=q["click"];
    return out;
   }
@@ -414,7 +508,19 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
    if(!headless)throw std::runtime_error("Render requires --headless");
    const int frames=number(q["frames"],1,65536);
    std::vector<float> l(frames),r(frames);
-   {std::lock_guard guard(lock);timeline.render(l.data(),r.data(),frames,true);}
+   const auto readChannel=[&](const char* key){
+    std::vector<float> samples;
+    if(!has(q,key))return samples;
+    const auto* values=q[key].getArray();
+    if(!values||values->size()!=frames)throw std::runtime_error("Input channel must match render length");
+    samples.reserve(frames);
+    for(const auto& value:*values)samples.push_back(float(number(value,-1,1)));
+    return samples;
+   };
+   auto inL=readChannel("inputLeft"),inR=readChannel("inputRight");
+   if(!inR.empty()&&inL.empty())throw std::runtime_error("Missing left input");
+   const float* sourceLeft=inL.empty()?nullptr:inL.data();
+   {std::lock_guard guard(lock);renderInput(l.data(),r.data(),frames,true,sourceLeft,inR.empty()?sourceLeft:inR.data());}
    if(op=="renderPcm24"){
     // Pack little-endian stereo once; an export block stays below 512 KiB on the wire.
     int kept=frames;
@@ -445,6 +551,7 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
    if(op=="resumeParam"){t.overrides.erase(key);return out;}
    const float value=number(q["value"],-1e12,1e12);
    if(!t.core->setParameter(device,path,value))throw std::runtime_error("Unknown parameter");
+   if(auto it=liveAudio.effects.find({index,device});it!=liveAudio.effects.end())it->second->setParameter(device,path,value);
    if(device=="instrument")t.rack.values[path]=value;
    for(auto& fx:t.rack.effects)if(fx.id==device)fx.values[path]=value;
    t.overrides.insert(key);return out;
@@ -461,6 +568,7 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
   if(op=="bypass"){
    auto id=text(q,"device");bool value=q["bypassed"];
    if(!t.core->setBypass(id,value))throw std::runtime_error("Unknown effect");
+   if(auto it=liveAudio.effects.find({index,id});it!=liveAudio.effects.end())it->second->setBypass(id,value);
    for(auto& fx:t.rack.effects)if(fx.id==id)fx.bypass=value;
    return out;
   }

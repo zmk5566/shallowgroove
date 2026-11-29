@@ -1,3 +1,6 @@
+import fluteCode from '../patches/cyhulu/flute.dsp?raw';
+import {audioInputExample} from './model/audio-input-example';
+import {cyhuluLooperGraph,fluteGraph} from './model/cyhulu-flute';
 import {nativeGraph,nativeSequence} from './audio/native-preview';
 import {ExportSettings,type ExportFormat} from './components/ExportSettings';
 import {AudioEngineSettings} from './components/AudioEngineSettings';
@@ -11,6 +14,9 @@ import type {Grid,Division} from './model/arrangement-grid';
 import {clipCommand,workspaceInventory} from './assistant/clip-workspace';
 import {PerformanceView} from './components/PerformanceView';
 import {midiControlKey,updateMidiControlValues,emptyPerformance,editPerformance,type PerformanceEdit} from './model/performance';
+import {PerformanceLoopers} from './audio/performance-loopers';
+import {requestLooperPhrase} from './assistant/looper-stream';
+import {PerformanceKeyboards} from './components/PerformanceKeyboard';
 import {PerformanceMidi} from './audio/performance-midi';
 import {ControlDisplay,PerformanceControls,performanceDevices,performanceSensors} from './audio/performance-controls';
 import {inspectWorkspace,workspacePromptSummary} from './assistant/workspace';
@@ -36,7 +42,7 @@ import {version as appVersion} from '../package.json';
 import {rememberParameter,type ParameterRef,type ParameterEdit} from './model/parameter-focus';
 import {StudioSidebar} from './components/StudioSidebar';
 import {PerformanceSignals,type OscMessage} from './hardware/performance-signals';
-import {useHexblocks} from './hardware/useHexblocks';
+import {hexMidiId,useHexblocks} from './hardware/useHexblocks';
 import {HexblocksPanel,type MappingDraft,type MappingOption} from './components/HexblocksPanel';
 import {validateMappings,mappedValue,hardwareKey,type HardwareMapping} from './model/hardware';
 import {declaredPatchName,instrumentName} from './model/patch-name';
@@ -82,9 +88,13 @@ export default function App(){
  const midiControls=useRef(new Map<string,number>());
  useLayoutEffect(()=>{if(performanceEditor&&focusedDialog.current&&!focusedDialog.current.open)focusedDialog.current.showModal();},[performanceEditor]);
 
- type Visual={mode:'graph'|'stack';selectedNode:string|null;viewport:{x:number;y:number;width:number;height:number}};
+ type Visual={zoom:number;mode:'graph'|'stack';selectedNode:string|null;viewport:{x:number;y:number;width:number;height:number}};
  const performanceVisual=useRef<Visual|null>(null);
  const midiRouting=useRef<{engine:AudioEngine;native:boolean;router:PerformanceMidi}|null>(null);
+ const [keyboards]=useState(()=>new PerformanceKeyboards((id,data)=>midiRouting.current?.router.keyboardMidi(id,data)));
+ const nativeKeyboardDevices=useRef(new Set<string>());
+ const [loopers]=useState(()=>new PerformanceLoopers(requestLooperPhrase,(id,data)=>midiRouting.current?.router.generatedMidi(id,data)));
+ const [looperStates,setLooperStates]=useState(()=>loopers.snapshot());
  const controlRuntime=useRef<{engine:AudioEngine;runtime:PerformanceControls}|null>(null);
  const [controlDisplay]=useState(()=>new ControlDisplay());
  const livePaint=useRef(0);
@@ -108,9 +118,22 @@ export default function App(){
   editorState.current.workspaceView=view;
   showWorkspace(view);setCollapsed(c=>({...c,overview:false}));return true;
  }
+ const readPerformanceClock=useCallback(()=>engine.current.readPerformanceClock(),[]);
+ const tapPerformanceClock=useCallback((at?:number)=>engine.current.tapPerformanceClock(at),[]);
+ const resetPerformanceClock=useCallback(()=>{
+  if(engine.current.performanceDsp!==true)return;
+  engine.current.resetPerformanceClock();loopers.resetClock();
+ },[loopers]);
+ function looperAction(id:string,action:'toggle'|'lock'|'skip'){
+  const e=engine.current;
+  if(e.performanceDsp!==true||!ready||busy||library.manager.state.home)return;
+  syncMidiRouting();
+  loopers.update(e.project?.performance,{beat:e.performanceBeat,bpm:e.bpm,barBeats:e.performanceBarBeats,beatUnit:e.performanceBeatUnit},controlRuntime.current?.runtime.values??{});
+  loopers.action(id,action);setLooperStates(loopers.snapshot());
+ }
  function rememberVisual(v:Visual){
   performanceVisual.current=v;
-  editorState.current.performanceVisual={mode:v.mode,selectedNode:v.selectedNode,x:v.viewport.x,y:v.viewport.y};
+  editorState.current.performanceVisual={zoom:v.zoom,mode:v.mode,selectedNode:v.selectedNode,x:v.viewport.x,y:v.viewport.y};
  }
  const [slotEditor,setSlotEditor]=useState<{track:string;clip:string|null;scene:string}|null>(null);
  const [focusedRef,setFocusedRef]=useState<string>();
@@ -150,12 +173,18 @@ export default function App(){
  const engine=useRef(new AudioEngine());
  const readTransportPosition=useCallback(()=>engine.current.position,[]);
  const [slug,setSlug]=useState(''),[project,setProject]=useState<Project|null>(null),[selected,setSelected]=useState<ChannelTarget>(0);
+ useEffect(()=>{keyboards.retain(new Set(project?.performance?.nodes.filter(n=>n.kind==='keyboard').map(n=>n.id)));},[project?.performance?.nodes,keyboards]);
  const [ready,setReady]=useState(false),[editorBusy,setBusy]=useState(false),[error,setError]=useState(''),[playing,setPlaying]=useState(false),[loop,setLoop]=useState(false);
  const busy=editorBusy||!!engine.current.native?.outputPending;
  const nativeNotice=useRef('');
  const [audioState,setAudioState]=useState('not initialized');
  const [position,setPosition]=useState(0),[levels,setLevels]=useState<StereoLevel[]>([]),[controls,setControls]=useState<Record<number,Control[]>>({}),[values,setValues]=useState<Record<number,Record<string,number>>>({}),[codes,setCodes]=useState<Record<number,string>>({});
- const hexblocks=useHexblocks(async command=>{if(assistantTurn.current||busy)throw Error('Project is busy');const channel=resolveChannelTarget(selected,command.channel,project?.tracks.map(t=>t.id)??[]);return musicCommand({channel,device:command.device??(channel===selected?selectedDevice:'channel')},command,generation.current);},()=>{if(engine.current.project?.performance?.nodes.some(n=>n.kind==='threshold'))applyHardwareFrame();});
+ const hexblocks=useHexblocks(async command=>{if(assistantTurn.current||busy)throw Error('Project is busy');const channel=resolveChannelTarget(selected,command.channel,project?.tracks.map(t=>t.id)??[]);return musicCommand({channel,device:command.device??(channel===selected?selectedDevice:'channel')},command,generation.current);},at=>{if(engine.current.project?.performance?.nodes.some(n=>n.kind==='threshold'||n.kind==='clock'))applyHardwareFrame(at);},(id,data)=>{
+   if(!ready||busy||library.manager.state.home||library.manager.state.busy)return;
+   const router=syncMidiRouting();
+   receiveController(id,data);router.input(id,data);
+   if(engine.current.performanceDsp===null)handleInput(data,engine.current.native?engine.current.position:undefined);
+ });
  const [versionsOpen,setVersionsOpen]=useState(false),[zipHint,setZipHint]=useState(false),[cloneUrl,setCloneUrl]=useState('');
  const cloneDialog=useRef<HTMLDialogElement>(null);
  const versionSource=useRef<{url:string;commit:string}|undefined>(undefined);
@@ -205,7 +234,7 @@ export default function App(){
   return {...editorState.current,codeDrafts:Object.fromEntries(Object.entries(editorState.current.codeDrafts).filter(([id])=>ids.has(id))),effectDrafts:Object.fromEntries(Object.entries(editorState.current.effectDrafts??{}).filter(([id])=>session.chains.some(chain=>chain.some(fx=>fx.id===id))))};
  }
  async function installProject(replacement:AudioEngine,metadata:EditorState,description:DescriptionFile|null){
-  resetMidiRouting();
+  loopers.dispose();resetMidiRouting();
   take.current=null;armIntent.current=false;waitingForInput.current=false;setRecordArmed(false);setRecordNotice(null);setRecording(false);setArmed(null);latchedInputs.current.clear();replacement.setMetronome(click);versionSource.current=undefined;setZipHint(false);setIncludeChat(false);setSharedChat([]);const previous=engine.current;previous.pause();
   if(previous.native)await previous.selectNative(false,false);
   try{
@@ -220,18 +249,67 @@ export default function App(){
   baseline.current=capture(replacement,replacement.project!);generation.current=crypto.randomUUID();projectInstance.current=crypto.randomUUID();setEnvelopes(new Map());setFocusedRef(undefined);showWorkspace(metadata.workspaceView??'arrangement');if(metadata.workspaceView==='performance')setCollapsed(c=>({...c,overview:false}));openPerformanceEditor(false);midiControls.current.clear();performanceVisual.current=null;controlDisplay.publish({});setSlotEditor(null);recentParameters.current=[];transcript.current=[];setLoop(false);setPlaying(false);setPosition(0);setError('');renderHistory(n=>n+1);
   await previous.dispose().catch(e=>console.warn('Old audio engine cleanup failed',e));
  }
+ async function prepareCyHuluListener(){
+  if(!window.sgOsc)return '';
+  await signals.initialize();
+  const saved=signals.snapshot().osc.endpoints.find(e=>e.id==='cyhulu');
+  if(saved)return '';
+  const endpoint={id:'cyhulu',name:'CyHulu',host:'0.0.0.0',port:12000,enabled:true};
+  try{await signals.configure({op:'put',endpoint});return '';}
+  catch(error){
+   await signals.configure({op:'put',endpoint:{...endpoint,enabled:false}});
+   return (locale==='zh-CN'?'CyHulu 监听未启动。在输入监视器中重试。':'Start the CyHulu listener in the input monitor. ')+String(error);
+  }
+ }
  async function loadDocument(text:string){
   const data=readDocument(text),replacement=new AudioEngine();
   try{
    await hydrate(replacement,data.session,false);
+   const usesCyHulu=data.session.project.performance?.nodes.some(n=>n.kind==='osc-input'&&n.endpointId==='cyhulu');
+   const listenerIssue=usesCyHulu?await prepareCyHuluListener():'';
    const loadDescription=descriptorFiles[`../track-descriptions/${data.editor.exampleId}.json`];
    const description=await loadDescription?.().catch(()=>null);
-   await installProject(replacement,data.editor,(description??null) as DescriptionFile|null);const raw=JSON.parse(text);const source=raw.versionSource;
+   await installProject(replacement,data.editor,(description??null) as DescriptionFile|null);if(listenerIssue)setError(listenerIssue);const raw=JSON.parse(text);const source=raw.versionSource;
    if(typeof source?.url==='string'&&/^https:\/\//.test(source.url)&&/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(source.commit))versionSource.current={url:source.url,commit:source.commit};
    setSharedChat(readableChat(raw.conversation??raw.sharedConversation));history.current=data.history;renderHistory(n=>n+1);
   }catch(e){if(engine.current!==replacement)await replacement.dispose();throw e;}
  }
  async function loadExample(id:string){
+  if(id==='LiveAudio'){
+   const replacement=new AudioEngine(),p=emptyProject();
+   p.title='Live Audio · Envelope & Brightness';p.tracks[0].name='Microphone';
+   try{
+    await replacement.initialize(p,'basic','',false);
+    const delay=await replacement.addEffect(0,'delay');
+    p.performance=audioInputExample(p.tracks[0].id,delay.id);
+    await installProject(replacement,{exampleId:id,workspaceView:'performance',conversationProject:crypto.randomUUID(),soundSet:'basic',codeDrafts:{}},null);
+    history.current=new History();
+   }catch(error){if(replacement!==engine.current)await replacement.dispose();throw error;}
+   return;
+  }
+  if(id==='CyHulu'||id==='CyHuluLooper'){
+   const replacement=new AudioEngine(),p=emptyProject();
+   const ai=id==='CyHuluLooper';
+   p.title=ai?'CyHulu AI Looper':'CyHulu Flute';p.tracks[0].name='CyHulu Flute';
+   if(ai)for(const [index,name] of ['Reply flute','Bass'].entries())p.tracks.push({...p.tracks[0],id:crypto.randomUUID(),name,midi_channel:index+2,events:[]});
+   try{
+    await replacement.initialize(p,'basic','',false);
+    await replacement.replaceInstrument(0,fluteCode);
+    replacement.voices[0].trim=3;
+    replacement.updateMix(p);
+    const breath=replacement.describe(replacement.voices[0].node).find(control=>control.label==='Breath');
+    if(!breath)throw Error('CyHulu Flute: missing Breath control');
+    if(ai){
+     await replacement.replaceInstrument(1,fluteCode);replacement.voices[1].trim=3;
+     replacement.updateMix(p);
+     p.performance=cyhuluLooperGraph(p.tracks[0].id,breath.address,p.tracks[1].id,breath.address,p.tracks[2].id);
+    }else p.performance=fluteGraph(p.tracks[0].id,breath.address);
+    const listenerIssue=await prepareCyHuluListener();
+    await installProject(replacement,{exampleId:id,workspaceView:'performance',conversationProject:crypto.randomUUID(),soundSet:'basic',codeDrafts:{}},null);
+    history.current=new History();if(listenerIssue)setError(listenerIssue);
+   }catch(error){if(replacement!==engine.current)await replacement.dispose();throw error;}
+   return;
+  }
   const loader=demos[`../demo-projects/${id}.json`];if(!loader)throw Error('Unknown example');
   const replacement=new AudioEngine();
   try{const [data,description]=await Promise.all([loader(),descriptorFiles[`../track-descriptions/${id}.json`]()]);const preset=periodYear(id)?'period':'basic';await replacement.initialize(structuredClone(data as Project),preset,id,false);await installProject(replacement,{conversationProject:crypto.randomUUID(),exampleId:id,soundSet:preset,codeDrafts:{}},description as DescriptionFile);history.current=new History();}
@@ -393,6 +471,8 @@ export default function App(){
   active.lastTick=tick;return tick;
  }
  function resetMidiRouting(){
+  keyboards.clear();nativeKeyboardDevices.current.clear();
+  loopers.suspend();setLooperStates(loopers.snapshot());
   const previous=midiRouting.current;
   if(previous){previous.router.stop();previous.engine.native?.setPerformanceMidiRoutes([]);midiRouting.current=null;}
  }
@@ -411,22 +491,32 @@ export default function App(){
   if(tick!==null&&take.current){if(take.current.canAppend(track))take.current.midi(track,data,tick);
    else{finishTake(tick);notifyRecording('轨道 MIDI 事件已满，录制已结束 / Track MIDI capacity reached. Take saved.');}}
  });
- const midi=useMidiKeyboard((data,deviceId)=>{
+ const midi=useMidiKeyboard((data,deviceId,at)=>{
   if(engine.current.native||!ready||busy||library.manager.state.home||library.manager.state.busy)return;
-  receiveController(deviceId,data);syncMidiRouting().input(deviceId,data);handleInput(data);
+  receiveController(deviceId,data,at);syncMidiRouting().input(deviceId,data);handleInput(data);
  },id=>{if(!engine.current.native){midiRouting.current?.router.disconnect(id);finishTake();}},notifyRecording);
- function midiInventory(){
-  return engine.current.native?.details.midiInputs??midi.devices.map(d=>({id:d.id,name:d.name||d.id,enabled:midi.enabled(d.id)}));
+ function hexMidiDevices(){
+  const live=hexblocks.live.current;
+  return (live.active?live.connectors:[]).flatMap(c=>c.transport.connected?c.modules.filter(m=>m.descriptor?.channels?.some(p=>p.midiPitch!==undefined)).map(m=>({id:hexMidiId(c.id,m.uid),name:'HEX25 · '+m.uid,enabled:true})):[]);
  }
- function syncMidiRouting(values=controlRuntime.current?.runtime.values??{}){
+ function midiInventory(){
+  return [...(engine.current.native?.details.midiInputs??midi.devices.map(d=>({id:d.id,name:d.name||d.id,enabled:midi.enabled(d.id)}))),...hexMidiDevices()];
+ }
+ function syncMidiRouting(values=controlRuntime.current?.runtime.values??{},eventAt?:number){
   const e=engine.current;
   if(midiRouting.current?.engine!==e||midiRouting.current.native!==!!e.native){
-   resetMidiRouting();midiRouting.current={engine:e,native:!!e.native,router:new PerformanceMidi((track,data)=>e.monitorMidi(track,data))};
+   resetMidiRouting();midiRouting.current={engine:e,native:!!e.native,router:new PerformanceMidi((track,data)=>e.monitorMidi(track,data),()=>performance.now(),(id,data)=>loopers.input(id,data,e.performanceBeat),resetPerformanceClock,tapPerformanceClock,(id,data)=>keyboards.receive(id,data))};
   }
   const router=midiRouting.current.router,tracks=e.project?.tracks??[],graph=e.performanceDsp===true?e.project?.performance:undefined;
   const ids=e.native?[]:midi.devices.filter(d=>midi.enabled(d.id)).map(d=>d.id);
-  const routes=router.sync(graph,tracks,values,graph?.routes?.length?e.bpm:120,ids,e.performanceDsp===null?tracks.findIndex(t=>t.id===armed):-1);
-  e.native?.setPerformanceMidiRoutes(routes);
+  ids.push(...hexMidiDevices().map(d=>d.id));
+  if(e.native){
+   const devices=new Set(e.native.details.midiInputs.filter(d=>d.enabled).map(d=>d.id));
+   for(const id of nativeKeyboardDevices.current)if(!devices.has(id))router.disconnect(id);
+   nativeKeyboardDevices.current=devices;
+  }
+  const routes=router.sync(graph,tracks,values,graph?.routes?.length?e.bpm:120,ids,e.performanceDsp===null?tracks.findIndex(t=>t.id===armed):-1,eventAt);
+  e.native?.setPerformanceMidiRoutes(routes.filter(r=>!r.deviceId.startsWith('hex25:')));
   return router;
  }
  async function refreshMidiInputs(){
@@ -452,14 +542,14 @@ export default function App(){
  useEffect(()=>{
   const e=engine.current;
   e.onNativeOutputPause=()=>{cancelCount();finishTake();transportRequest.current++;};
-  e.onPerformanceMidiControl=({deviceId,data})=>receiveController(deviceId,data);
+  e.onPerformanceMidiControl=({deviceId,data,at})=>receiveController(deviceId,data,at);
   e.onNativeMidi=(data,position,track)=>handleInput(data,position,track);e.onNativeDevices=()=>refreshMixer(n=>n+1);
   return ()=>{e.onPerformanceMidiControl=undefined;e.onNativeMidi=undefined;e.onNativeDevices=undefined;e.onNativeOutputPause=undefined;};
  },[engine.current]);
  async function armTrack(id:string){
   if(take.current)return;
   if(armed===id){setArmed(null);return;}
-  try{if(!engine.current.native)await midi.connect();await engine.current.resumeAudio();setArmed(id);}catch(error){notifyRecording(String(error));}
+  try{if(!engine.current.native&&!hexMidiDevices().length)await midi.connect();await engine.current.resumeAudio();setArmed(id);}catch(error){notifyRecording(String(error));}
  }
  function beginTake(){
   if(!armIntent.current||take.current||!engine.current.playing)return;
@@ -468,7 +558,7 @@ export default function App(){
  function missingInput(){
   if(project?.hardwareMappings?.some(m=>m.enabled))return '';
   if(!project?.tracks.some(t=>t.id===armed))return locale==='zh-CN'?'请点轨道上的 ● 选择 MIDI 录制轨，或启用 HexBlocks 参数绑定。':'Arm a MIDI track or enable a HexBlocks mapping.';
-  return (engine.current.native?engine.current.native.details.midiInputs.some(d=>d.enabled):midi.devices.some(d=>midi.enabled(d.id)))?'':locale==='zh-CN'?'请连接键盘并启用 MIDI 输入。':'Connect and enable a MIDI input.';
+  return midiInventory().some(d=>d.enabled)?'':locale==='zh-CN'?'请连接键盘并启用 MIDI 输入。':'Connect and enable a MIDI input.';
  }
  function startArmedTake(){
   if(!armIntent.current||workspaceView!=='arrangement'||!engine.current.playing||take.current)return;
@@ -485,27 +575,35 @@ export default function App(){
  }
  const hardwareSubscriptions=useRef(new Map<string,number>());
  const hardwareApplied=useRef(new Map<string,{signature:string;input:number;engine:AudioEngine}>());
- const receiveController=useEffectEvent((deviceId:string,data:number[])=>{
+ const receiveController=useEffectEvent((deviceId:string,data:number[],at=performance.now())=>{
+  const live=engine.current;if(live.performanceDsp===true&&live.project?.performance){
+   midiRouting.current?.router.inputKeyboardDevice(deviceId,data);
+   loopers.deviceInput(live.project.performance,deviceId,data,live.performanceBeat);
+  }
   if(signals.learning)signals.learnCC(deviceId,midiInventory().find(d=>d.id===deviceId)?.name??deviceId,data);
   const graph=engine.current.project?.performance;
-  if(!graph||!updateMidiControlValues(graph,deviceId,data,midiControls.current))return;
-  if(graph.nodes.some(n=>n.kind==='threshold'))applyHardwareFrame();
+  if(!graph||!updateMidiControlValues(graph,deviceId,data,midiControls.current,signals.recordMidi))return;
+  if(graph.nodes.some(n=>n.kind==='threshold'||n.kind==='switch'||n.kind==='clock'))applyHardwareFrame(at);
  });
  const receiveOsc=useEffectEvent((messages:OscMessage[])=>{
   const graph=engine.current.project?.performance;
   for(const msg of messages){
    if(!signals.receive(msg))continue;
    if(!graph||!ready||busy||library.manager.state.home||library.manager.state.busy||historyLock.current)continue;
-   const trigger=graph.nodes.some(n=>n.kind==='osc-input'&&graph.routes?.some(r=>r.source===n.id&&r.input==='trigger')&&n.address===msg.address&&(n.endpointId??'default')===(msg.endpointId??'default'));
-   if(trigger||graph.nodes.some(n=>n.kind==='threshold'))applyHardwareFrame();
-   if(trigger)midiRouting.current?.router.oscTrigger(msg.address,msg.endpointId);
+   const oscSources=graph.nodes.filter(n=>n.kind==='osc-input'&&n.address===msg.address&&(n.endpointId??'default')===(msg.endpointId??'default'));
+   const drives=(input:'gate'|'trigger')=>graph.routes?.some(r=>r.input===input&&oscSources.some(n=>n.id===r.source));
+   const clockRoutes=graph.routes?.filter(r=>(r.input==='reset'||r.input==='tap')&&oscSources.some(n=>n.id===r.source))??[];
+   const at=msg.time-performance.timeOrigin;
+   const trigger=drives('trigger')||oscSources.some(n=>clockRoutes.some(r=>r.source===n.id)&&n.kind==='osc-input'&&n.output==='trigger');
+   if(trigger||clockRoutes.length||drives('gate')||graph.nodes.some(n=>n.kind==='threshold'||n.kind==='switch'))applyHardwareFrame(at);
+   if(trigger)midiRouting.current?.router.oscTrigger(msg.address,msg.endpointId,at);
   }
  });
  useEffect(()=>{
   const off=window.sgOsc?.onMessages(messages=>receiveOsc(messages));
   void signals.initialize().catch(e=>setError(String(e)));return off;
  },[signals]);
- const applyHardwareFrame=useEffectEvent(()=>{
+ const applyHardwareFrame=useEffectEvent((eventAt=performance.now())=>{
   const keep=new Set<string>(),tick=recordingTick();
   if(ready&&!busy&&!library.manager.state.home&&!library.manager.state.busy&&!historyLock.current&&hexblocks.live.current.active){for(const m of project?.hardwareMappings??[]){if(!m.enabled)continue;const connector=hexblocks.live.current.connectors.find(c=>c.id===m.connectorId&&c.transport.connected),mod=connector?.modules.find(d=>d.uid===m.uid),sample=mod?.channels[m.channel];if(!mod)continue;
    const key=hardwareKey(m);if(!targetForMapping(m))continue;
@@ -530,6 +628,11 @@ export default function App(){
   const runtime=controlRuntime.current.runtime;
   const graph=engine.current.project?.performance;
   const midiActive=ready&&!busy&&!library.manager.state.home&&!library.manager.state.busy&&!historyLock.current;
+  const native=engine.current.native;
+  if(native&&!native.outputPending){
+   const active=midiActive&&engine.current.performanceDsp===true;
+   void native.performanceInput.tick(active?graph:undefined,engine.current.project?.tracks??[],signals.recordAnalysis);
+  }
   if(!midiActive)resetMidiRouting();
   if(ready&&!busy&&!library.manager.state.home&&!library.manager.state.busy&&!historyLock.current&&(graph||Object.keys(runtime.values).length)){
    const now=performance.now();
@@ -538,9 +641,15 @@ export default function App(){
     const active=new Set(graph?.nodes.flatMap(n=>n.kind==='midi-control'&&enabled.has(n.midiDeviceId)?[midiControlKey(n)]:[]));
     for(const key of midiControls.current.keys())if(!active.has(key))midiControls.current.delete(key);
    }
-   runtime.frame(graph??emptyPerformance(),engine.current,hexblocks.live.current.active?hexblocks.live.current.connectors:[],hexblocks.subscribe,keep,now,signals.oscValues,midiControls.current);
+   runtime.frame(graph??emptyPerformance(),engine.current,hexblocks.live.current.active?hexblocks.live.current.connectors:[],hexblocks.subscribe,keep,now,signals.oscValues,midiControls.current,id=>loopers.expression(id));
    setLiveTempo(engine.current.tempoSource==='performance'?engine.current.bpm:null);
-   const router=syncMidiRouting(runtime.values);for(const id of runtime.risingThresholds)router.thresholdTrigger(id);Object.assign(runtime.values,router.pitches,router.intervals,router.readings);
+   const router=syncMidiRouting(runtime.values,eventAt);for(const id of runtime.risingThresholds)router.thresholdTrigger(id,eventAt);Object.assign(runtime.values,router.pitches,router.intervals,router.readings);
+   if(graph?.nodes.some(n=>n.kind==='ai-accompaniment'||n.kind==='ai-call-response')||Object.keys(looperStates).length){
+    const e=engine.current;
+    loopers.update(e.performanceDsp===true?graph:undefined,{beat:e.performanceBeat,bpm:e.bpm,barBeats:e.performanceBarBeats,beatUnit:e.performanceBeatUnit},runtime.values);
+    const states=loopers.snapshot();if(states!==looperStates)setLooperStates(states);
+   }
+   if(workspaceView==='performance')signals.recordFrame(runtime.values,Date.now());
    if(workspaceView==='performance'&&now-livePaint.current>=65){
     livePaint.current=now;
     controlDisplay.publish(runtime.values);
@@ -605,7 +714,7 @@ export default function App(){
   if(e.performanceDsp===null||busy||!ready)return;
   const enabled=!e.performanceDsp;
   resetMidiRouting();e.setPerformanceDsp(enabled);refreshMixer(n=>n+1);
-  if(enabled)try{await e.resumeAudio();}catch(error){e.setPerformanceDsp(false);refreshMixer(n=>n+1);notifyRecording(String(error));}
+  if(enabled)try{syncMidiRouting();await e.resumeAudio();}catch(error){e.setPerformanceDsp(false);refreshMixer(n=>n+1);notifyRecording(String(error));}
  }
  const togglePlaybackFromKeyboard=useEffectEvent(()=>{if(engine.current.performanceDsp!==null)return;if(countRequest.current){pausePlayback();return;}if(library.manager.state.home||library.manager.state.busy||!project||busy||operationBusy.current)return;if(engine.current.playing)pausePlayback();else void play();});
  useEffect(()=>{
@@ -661,7 +770,7 @@ export default function App(){
   const graph=engine.current.project?.performance??emptyPerformance();
   const signalState=signals.snapshot();
   const osc={...signalState.osc,available:signalState.available,addresses:signalState.rows.filter(r=>r.kind==='osc').map(r=>({endpointId:r.endpointId,address:r.name,args:r.args,time:r.time,types:r.types}))};
-  return {graph,osc,dsp:engine.current.performanceDsp,midiInputs:midiInventory(),devices:performanceDevices(engine.current),sensors:performanceSensors(hexblocks.live.current.connectors),values:controlRuntime.current?.runtime.values??{},visual:{...editorState.current.performanceVisual,...performanceVisual.current,cardWidth:192,coordinates:'Canvas pixels from top left; +x right, +y down.'}};
+  return {graph,osc,...(graph.nodes.some(n=>n.kind==='clock')?{clock:readPerformanceClock()}:{}),nativeAudio:!!engine.current.native,dsp:engine.current.performanceDsp,midiInputs:midiInventory(),devices:performanceDevices(engine.current),sensors:performanceSensors(hexblocks.live.current.connectors),values:controlRuntime.current?.runtime.values??{},visual:{...editorState.current.performanceVisual,...performanceVisual.current,cardWidth:192,coordinates:'Canvas pixels from top left; +x right, +y down.'}};
  }
  function applyPerformanceEdit(edit:PerformanceEdit,source:'assistant'|'user'){
   const p=engine.current.project;
@@ -677,15 +786,21 @@ export default function App(){
     if(!parameter||Math.min(link.min,link.max)<parameter.min||Math.max(link.min,link.max)>parameter.max)throw Error('Parameter is missing or the range exceeds its bounds');
    }
   }
+  if(edit.op==='put_route'&&edit.route.input==='audio'){
+   for(const n of graph.nodes.filter(n=>n.kind==='effect'&&(n.id===edit.route.target||n.id===edit.route.source))){
+    const track=p.tracks.findIndex(t=>t.id===n.trackId);
+    if(track<0||!engine.current.effects?.tracks[track]?.effects.some(fx=>fx.id===n.device))throw Error('所选轨道效果器不可用 / Selected track effect is unavailable');
+   }
+  }
   if(edit.op==='put_route'&&edit.route.input==='midi'){
    const target=graph.nodes.find(n=>n.id===edit.route.target);
-   if(!p.tracks.some(t=>t.id===target?.trackId))throw Error('Instrument track unavailable');
+   if(target?.kind==='effect'&&!p.tracks.some(t=>t.id===target.trackId))throw Error('Instrument track unavailable');
   }
   const next={...p,performance:graph};
   const before=capture(engine.current,p);
   if(baseline.current)history.current.push(baseline.current,before,describeEdit(baseline.current,before),source);
   engine.current.project=next;setProject(next);
-  if(graph.routes?.length||old.routes?.length){void engine.current.resumeAudio().catch(e=>notifyRecording(String(e)));syncMidiRouting();}
+  if(edit.op!=='set_panel_tile'&&(graph.routes?.length||old.routes?.length)){void engine.current.resumeAudio().catch(e=>notifyRecording(String(e)));syncMidiRouting();}
   const after=capture(engine.current,next);
   history.current.push(before,after,'Performance · '+edit.op,source);baseline.current=after;renderHistory(n=>n+1);
   return graph;
@@ -1143,7 +1258,7 @@ export default function App(){
   {zipHint&&<div className="zip-hint" role="status"><span>{locale==='zh-CN'?'已导入 ZIP。多人协作推荐用远端 Git 同步工程版本。':'ZIP imported. For collaboration, sync project versions with a Git remote.'}</span>{window.shallowgrooveDesktop&&<button onClick={openVersions}>{locale==='zh-CN'?'设置同步':'Set up sync'}</button>}<button onClick={()=>setZipHint(false)}>{locale==='zh-CN'?'知道了':'Dismiss'}</button></div>}
   {(error||library.state.error)&&<div className="error" role="alert">{error||library.state.error}<button aria-label="Dismiss error" onClick={()=>{setError('');library.manager.clearError();}}>×</button></div>}
   {assistantWorking&&<div className="assistant-lock-notice" role="status" aria-live="polite"><span aria-hidden="true">◷</span><span>{locale==='zh-CN'?'请等待AI助手更新完成':'Please wait for the AI assistant to finish updating'}</span></div>}
-  <div className="studio-workspace"><main onContextMenuCapture={clipContextMenu} ref={measureWorkspace} aria-busy={assistantWorking} inert={busy||assistantTurn.current||recording||!!countLabel} className={workspaceView==='performance'?'studio-main performance-workspace':'studio-main'} style={{gridTemplateRows:workspaceView==='performance'?'minmax(0,1fr)':panelRows}}><WorkspacePanel id="overview" title={workspaceView==='performance'?(locale==='zh-CN'?'演奏':'Performance'):workspaceView==='session'?(locale==='zh-CN'?'现场':'Session'):locale==='zh-CN'?'轨道总览':'Arrangement'} summary={workspaceView==='performance'?`${(project.performance?.links.length??0)+(project.performance?.routes?.length??0)} LINKS`:`${project.tracks.length} TRACKS`} collapsed={collapsed.overview} onToggle={()=>togglePanel('overview')}><section className="overview">{workspaceView==='performance'&&<LivePerformanceView bpm={engine.current.bpm} onSetBpm={bpm=>{try{beginTempo();try{previewTempo(bpm);finishTempo();}catch(error){finishTempo(true);throw error;}}catch(error){setError(String(error));}}} key={projectInstance.current} graph={project.performance??emptyPerformance()} zh={locale==='zh-CN'} devices={performanceDevices(engine.current)} sensors={performanceSensors(hexblocks.connectors)} savedSensors={project.hardwareMappings} display={controlDisplay} initialVisual={editorState.current.performanceVisual} onVisualContext={rememberVisual} midiInputs={midiInventory()} onRefreshMidi={()=>void refreshMidiInputs()} onEnableMidi={id=>void enablePerformanceMidi(id)} onEdit={edit=>{try{applyPerformanceEdit(edit,'user');}catch(e){setError(String(e));}}} onInput={performanceInput} onTrigger={triggerPerformanceNote} onParameter={setPerformanceParameter} signals={signals} onSelectEffect={selectPerformanceEffect} onOpenEffect={openPerformanceEffect}/>}{workspaceView!=='performance'&&<div className="arrangement-view" hidden={workspaceView!=='arrangement'}><Arrangement playing={playing&&workspaceView==='arrangement'&&!collapsed.overview} readPosition={readTransportPosition} armed={armed} onArm={id=>void armTrack(id)} grid={grid} onAuto={setAutoGrid} focusedRef={activeRef?.id} onFocusClip={(index,id)=>{selectChannel(index);setFocusedRef(id);if(id)setCollapsed(c=>({...c,notes:false}));}} clipMenu={<ClipMenu unit={gridUnit} triplet={grid.triplet} project={project} index={typeof selected==='number'?selected:-1} range={engine.current.loopRange} active={activeRef} cursor={secondsToTick(timingProject,position)} zh={locale==='zh-CN'} disabled={busy||!ready} onAction={clipAction}/>} automationChoice={id=>envelopes.get(id)?.choice} onFold={i=>toggleTrack(i)} isExpanded={i=>!!envelopes.get(project.tracks[i].id)?.expanded} loop={loop} range={engine.current.loopRange} onRange={r=>{engine.current.configureLoop(loop,r);setPosition(engine.current.position);refreshMixer(n=>n+1);}} automationAt={renderEnvelope} renderTrackMix={renderTrackMix} renderBusMix={renderBusMix} onAdd={()=>addDialog.current?.showModal()} onTrackMenu={trackMenu} onSeek={seek} seekingDisabled={busy} locale={locale} project={{...displayProject,timing:timingProject.timing,automation:timingProject.automation}} selected={typeof selected==='number'?selected:-1} onSelect={selectChannel} onChange={change} position={position} duration={duration} levels={levels}/></div>}{workspaceView==='session'&&<SessionView project={displayProject} selected={typeof selected==='number'?selected:-1} zh={locale==='zh-CN'} disabled={busy||!ready} onScenes={changeScenes} onCreate={createInSlot} state={i=>engine.current.liveState(i)} focus={slotEditor} onEmpty={(i,scene)=>{const track=project.tracks[i].id;selectChannel(i);setSlotEditor({track,scene:scene.id,clip:null});if(engine.current.playing)void launchScene(scene,track);}} onLaunch={launchScene} onEdit={openSlotEditor}/>}{workspaceView==='arrangement'&&showInfo&&typeof selected==='number'&&<div className="track-context"><button onClick={()=>setShowInfo(false)} aria-label="Close track info">×</button><TrackInfo activeInstrument={activeCode===assignment.code?(assignment.patch??descriptions?.faust_instruments['shallow-synth-v1']):{name:{[locale]:activeName},description:{'zh-CN':'当前自定义 Faust 音色；原始 MIDI 乐器资料仅供参考。',en:'Current custom Faust patch; original MIDI instrument notes are reference only.'}}} track={descriptions?.tracks.find(t=>t.id===project.tracks[selected].id)} file={descriptions} locale={locale}/></div>}</section><PanelResizeHandle value={overviewHeight} min={overviewMin} max={expandedLower?overviewMax:overviewHeight} onChange={height=>setOverviewAdjustment((height-defaultOverview)/rowSpace)} zh={locale==='zh-CN'}/></WorkspacePanel>
+  <div className="studio-workspace"><main onContextMenuCapture={clipContextMenu} ref={measureWorkspace} aria-busy={assistantWorking} inert={busy||assistantTurn.current||recording||!!countLabel} className={workspaceView==='performance'?'studio-main performance-workspace':'studio-main'} style={{gridTemplateRows:workspaceView==='performance'?'minmax(0,1fr)':panelRows}}><WorkspacePanel id="overview" title={workspaceView==='performance'?(locale==='zh-CN'?'演奏':'Performance'):workspaceView==='session'?(locale==='zh-CN'?'现场':'Session'):locale==='zh-CN'?'轨道总览':'Arrangement'} summary={workspaceView==='performance'?`${(project.performance?.links.length??0)+(project.performance?.routes?.length??0)} LINKS`:`${project.tracks.length} TRACKS`} collapsed={collapsed.overview} onToggle={()=>togglePanel('overview')}><section className="overview">{workspaceView==='performance'&&<LivePerformanceView keyboards={keyboards} readPerformanceClock={readPerformanceClock} onClockReset={resetPerformanceClock} onClockTap={tapPerformanceClock} looperDsp={engine.current.performanceDsp===true} looperStates={looperStates} onLooperAction={looperAction} nativeAudio={!!engine.current.native} bpm={engine.current.bpm} onSetBpm={bpm=>{try{beginTempo();try{previewTempo(bpm);finishTempo();}catch(error){finishTempo(true);throw error;}}catch(error){setError(String(error));}}} key={projectInstance.current} graph={project.performance??emptyPerformance()} zh={locale==='zh-CN'} devices={performanceDevices(engine.current)} sensors={performanceSensors(hexblocks.connectors)} savedSensors={project.hardwareMappings} display={controlDisplay} initialVisual={editorState.current.performanceVisual} onVisualContext={rememberVisual} midiInputs={midiInventory()} onRefreshMidi={()=>void refreshMidiInputs()} onEnableMidi={id=>void enablePerformanceMidi(id)} onEdit={edit=>{try{applyPerformanceEdit(edit,'user');}catch(e){setError(String(e));}}} onInput={performanceInput} onTrigger={triggerPerformanceNote} onParameter={setPerformanceParameter} signals={signals} onSelectEffect={selectPerformanceEffect} onOpenEffect={openPerformanceEffect}/>}{workspaceView!=='performance'&&<div className="arrangement-view" hidden={workspaceView!=='arrangement'}><Arrangement playing={playing&&workspaceView==='arrangement'&&!collapsed.overview} readPosition={readTransportPosition} armed={armed} onArm={id=>void armTrack(id)} grid={grid} onAuto={setAutoGrid} focusedRef={activeRef?.id} onFocusClip={(index,id)=>{selectChannel(index);setFocusedRef(id);if(id)setCollapsed(c=>({...c,notes:false}));}} clipMenu={<ClipMenu unit={gridUnit} triplet={grid.triplet} project={project} index={typeof selected==='number'?selected:-1} range={engine.current.loopRange} active={activeRef} cursor={secondsToTick(timingProject,position)} zh={locale==='zh-CN'} disabled={busy||!ready} onAction={clipAction}/>} automationChoice={id=>envelopes.get(id)?.choice} onFold={i=>toggleTrack(i)} isExpanded={i=>!!envelopes.get(project.tracks[i].id)?.expanded} loop={loop} range={engine.current.loopRange} onRange={r=>{engine.current.configureLoop(loop,r);setPosition(engine.current.position);refreshMixer(n=>n+1);}} automationAt={renderEnvelope} renderTrackMix={renderTrackMix} renderBusMix={renderBusMix} onAdd={()=>addDialog.current?.showModal()} onTrackMenu={trackMenu} onSeek={seek} seekingDisabled={busy} locale={locale} project={{...displayProject,timing:timingProject.timing,automation:timingProject.automation}} selected={typeof selected==='number'?selected:-1} onSelect={selectChannel} onChange={change} position={position} duration={duration} levels={levels}/></div>}{workspaceView==='session'&&<SessionView project={displayProject} selected={typeof selected==='number'?selected:-1} zh={locale==='zh-CN'} disabled={busy||!ready} onScenes={changeScenes} onCreate={createInSlot} state={i=>engine.current.liveState(i)} focus={slotEditor} onEmpty={(i,scene)=>{const track=project.tracks[i].id;selectChannel(i);setSlotEditor({track,scene:scene.id,clip:null});if(engine.current.playing)void launchScene(scene,track);}} onLaunch={launchScene} onEdit={openSlotEditor}/>}{workspaceView==='arrangement'&&showInfo&&typeof selected==='number'&&<div className="track-context"><button onClick={()=>setShowInfo(false)} aria-label="Close track info">×</button><TrackInfo activeInstrument={activeCode===assignment.code?(assignment.patch??descriptions?.faust_instruments['shallow-synth-v1']):{name:{[locale]:activeName},description:{'zh-CN':'当前自定义 Faust 音色；原始 MIDI 乐器资料仅供参考。',en:'Current custom Faust patch; original MIDI instrument notes are reference only.'}}} track={descriptions?.tracks.find(t=>t.id===project.tracks[selected].id)} file={descriptions} locale={locale}/></div>}</section><PanelResizeHandle value={overviewHeight} min={overviewMin} max={expandedLower?overviewMax:overviewHeight} onChange={height=>setOverviewAdjustment((height-defaultOverview)/rowSpace)} zh={locale==='zh-CN'}/></WorkspacePanel>
   {hasMixer&&<WorkspacePanel id="mixer" title={locale==='zh-CN'?'混音台':'Mixer'} summary="A / B / MASTER" collapsed={collapsed.mixer} onToggle={()=>togglePanel('mixer')}><Mixer locale={locale} onAdd={()=>addDialog.current?.showModal()} onTrackMenu={trackMenu} project={displayProject} engine={engine.current} selected={selected} onSelect={selectChannel} onChange={change} ready={ready} busy={busy} levels={mixLevels} refresh={()=>refreshMixer(v=>v+1)}/>{splitDocks&&<PanelResizeHandle target="mixer" value={mixerHeight} min={headerHeight+minDockBody} max={headerHeight+dockSpace-minDockBody} onChange={height=>setMixerShare((height-headerHeight)/dockSpace)} zh={locale==='zh-CN'}/>}</WorkspacePanel>}
   {workspaceView==='performance'?performanceEditor&&<dialog className="performance-device-editor" ref={focusedDialog} onClose={()=>openPerformanceEditor(false)}>
     <button className="editor-close" aria-label={locale==='zh-CN'?'关闭设备编辑器':'Close device editor'} onClick={()=>focusedDialog.current?.close()}>×</button>

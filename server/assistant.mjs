@@ -1,3 +1,4 @@
+import {generateLooper,validLooperRequest} from './looper.mjs';
 import {conversations,sessionIdPattern} from './conversations.mjs';
 import {continueTokenLimited} from '../src/assistant/continuation.ts';
 import {outputTokenBudget,reasoningEffort} from './assistant-options.mjs';
@@ -30,7 +31,7 @@ export async function prepareHarnessHome(options){
 export function assistantPlugin(baseEnv={}){
  const archive=conversations(resolve(assistantDataRoot(baseEnv),'dsh'));
  buildMusicTools(); // Fail startup on an invalid schema instead of silently running without music tools.
- const token=randomBytes(32).toString('hex'),sessions=new Map();let root,server;
+ const token=randomBytes(32).toString('hex'),sessions=new Map(),loopers=new Set();let root,server;
  const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value));};
  async function body(req){const parts=[];let bytes=0;for await(const part of req){bytes+=part.length;if(bytes>900000)throw Error('Request too large');parts.push(part);}return JSON.parse(Buffer.concat(parts).toString('utf8')||'{}');}
  const uuid=value=>typeof value==='string'&&sessionIdPattern.test(value);
@@ -40,7 +41,7 @@ export function assistantPlugin(baseEnv={}){
   for(const pending of record.pending.values())pending.reject(Error('Assistant disconnected'));record.pending.clear();
   if(harness){record.closing=harness.close();try{await record.closing;}finally{record.closing=null;}}
  }
- async function shutdown(){await Promise.allSettled([...sessions.values()].map(close));sessions.clear();}
+ async function shutdown(){for(const looper of loopers)looper.abort();await Promise.allSettled([...sessions.values()].map(close));sessions.clear();}
  function sameOrigin(req){const host=req.headers.host;if(!host||!/^((127\.0\.0\.1|localhost)(:\d+)?|\[::1\](:\d+)?)$/.test(host))return false;return (!req.headers.origin||req.headers.origin===`http://${host}`)&&req.headers['sec-fetch-site']!=='cross-site';}
  async function middleware(req,res,next){
   const path=req.url?.split('?')[0];if(!path?.startsWith('/api/assistant/'))return next();
@@ -61,6 +62,32 @@ export function assistantPlugin(baseEnv={}){
    }
    if(req.headers['x-shallowgroove-token']!==token)return json(res,403,{error:'Invalid client token; refresh connection'});
    const data=await body(req);
+   if(path==='/api/assistant/looper'){
+    if(!validLooperRequest(data))return json(res,400,{error:'Invalid looper request'});
+    if(!env.DEEPSEEK_API_KEY)return json(res,503,{error:'Configure DeepSeek in assistant settings.'});
+    if(loopers.size>=8)return json(res,429,{error:'Too many active loopers'});
+    if(res.destroyed)return;
+    const controller=new AbortController();
+    const disconnect=()=>controller.abort();
+    let timedOut=false;
+    const timer=setTimeout(()=>{timedOut=true;controller.abort();},45000);
+    loopers.add(controller);
+    res.once('close',disconnect);
+    const emit=event=>res.write(JSON.stringify(event)+'\n');
+    try{
+     res.writeHead(200,{'Content-Type':'application/x-ndjson','Cache-Control':'no-store','X-Accel-Buffering':'no'});
+     res.flushHeaders();
+     await generateLooper(env,data,controller,phrase=>{
+      if(!emit({type:'phrase',phrase}))throw Error('Looper client cannot keep up');
+     });
+     if(!res.destroyed)emit({type:'done'});
+    }catch(error){
+     if(!res.destroyed)emit({type:'error',message:timedOut?'Looper generation timed out':String(error.message||'Looper generation failed').replaceAll(env.DEEPSEEK_API_KEY,'[redacted]')});
+    }finally{
+     controller.abort();clearTimeout(timer);loopers.delete(controller);res.off('close',disconnect);res.end();
+    }
+    return;
+   }
    if(path==='/api/assistant/conversations'||path==='/api/assistant/conversation'){
     if(typeof data.scope!=='string'||!data.scope.length)return json(res,400,{error:'Missing project'});
     return json(res,200,path.endsWith('conversations')?await archive.list(data.all===true?undefined:data.scope):await archive.read(data.sessionId,data.scope));

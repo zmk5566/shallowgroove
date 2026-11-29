@@ -55,8 +55,10 @@ process.on('message',message=>{if(message?.type==='shutdown')void shutdown();
  if(message?.type==='credential'&&typeof message.key==='string'){
   if(config.DEEPSEEK_API_KEY){process.send?.({ack:message.id,ignored:true});return;}
   env.DEEPSEEK_API_KEY=message.key;
-  env.DEEPSEEK_BASE_URL=message.key?'https://api.deepseek.com':'';
-  env.SG_KEY_SOURCE=message.key?'user':'none';
+  const paired=dev&&message.key&&message.source==='builtin';
+  env.DEEPSEEK_BASE_URL=paired?message.base:message.key?'https://api.deepseek.com':'';
+  if(paired)env.SHALLOWGROOVE_MODEL=message.model;
+  env.SG_KEY_SOURCE=paired?'builtin':message.key?'user':'none';
   env.SG_KEY_REVISION++;
   process.send?.({ack:message.id});
  }});

@@ -1,4 +1,4 @@
-import {defaultPerformancePosition} from '../model/performance.ts';
+import {defaultPerformancePosition,panelTiles,type PanelTile} from '../model/performance.ts';
 
 export const workspaceViews = ['arrangement', 'session', 'performance'] as const;
 export const workspaceSections = ['overview', 'clips', 'arrangement', 'scenes', 'slots', 'live', 'nodes', 'links', 'routes', 'midiInputs', 'osc', 'devices', 'controls', 'sensors', 'values'] as const;
@@ -19,7 +19,7 @@ function overview(workspace: Record<string, unknown>) {
       arrangementTracks: rows(workspace.arrangement).length, nodes: rows(graph.nodes).length,
       links: rows(graph.links).length, routes: rows(graph.routes).length, midiInputs: rows(performance.midiInputs).length,
       devices: rows(performance.devices).length, sensors: rows(performance.sensors).length},
-    performance: {dsp: performance.dsp ?? null},
+    performance: {dsp: performance.dsp ?? null,...(performance.clock?{clock:performance.clock}:{}),...(typeof performance.nativeAudio==='boolean'?{nativeAudio:performance.nativeAudio}:{})},
     visual: performance.visual
   };
 }
@@ -50,9 +50,13 @@ export function inspectWorkspace(value: unknown, query: {section?: WorkspaceSect
       items = rows(workspace.scenes).flatMap(scene => rows(scene.slots).map(slot => ({sceneId: scene.id, ...slot})));
       break;
     case 'clips': case 'live': items = rows(workspace[section]); break;
-    case 'nodes':
-      items = rows(graph.nodes).map(node => ({...node, position: record(graph.layout)[String(node.id)] ?? defaultPerformancePosition, liveValue: record(performance.values)[String(node.id)]}));
+    case 'nodes':{
+      const tiles=panelTiles(rows(graph.nodes).map(n=>({id:String(n.id),kind:String(n.kind)})),record(graph.panel) as Record<string,PanelTile>);
+      items = rows(graph.nodes).map(node => ({...node,
+        ...(node.kind==='envelope'||node.kind==='spectral-centroid'?{analysis:{input:'audio',output:'number',unit:node.kind==='envelope'?'normalized':'Hz',algorithm:node.kind==='envelope'?'stereo RMS with attack/release':'librosa.feature.spectral_centroid',timestamp:'end sample position'}}:{}),
+        panelTile:tiles.get(String(node.id)), position: record(graph.layout)[String(node.id)] ?? defaultPerformancePosition, liveValue: record(performance.values)[String(node.id)]}));
       break;
+    }
     case 'links': items = rows(graph.links).map(link => ({...link, liveValue: record(performance.values)[String(link.id)]})); break;
     case 'routes': items = rows(graph.routes); break;
     case 'midiInputs': items = rows(performance.midiInputs); break;

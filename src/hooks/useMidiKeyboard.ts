@@ -1,6 +1,6 @@
 import {useEffect,useEffectEvent,useState} from 'react';
 
-export function useMidiKeyboard(onMessage:(data:number[],deviceId:string)=>void,onDisconnect:(deviceId:string)=>void,onError:(message:string)=>void){
+export function useMidiKeyboard(onMessage:(data:number[],deviceId:string,at:number)=>void,onDisconnect:(deviceId:string)=>void,onError:(message:string)=>void){
  const [access,setAccess]=useState<MIDIAccess|null>(null),[devices,setDevices]=useState<MIDIInput[]>([]);
  const [disabled,setDisabled]=useState<string[]>(()=>{try{const ids=JSON.parse(localStorage.getItem('shallowgroove.disabledMidiInputs')??'[]');return Array.isArray(ids)?ids.filter(id=>typeof id==='string'):[];}catch{return [];}});
  const enabled=(id:string)=>!disabled.includes(id);
@@ -21,7 +21,7 @@ export function useMidiKeyboard(onMessage:(data:number[],deviceId:string)=>void,
  },[access,disabled]);
  useEffect(()=>{
   const inputs=devices.filter(port=>enabled(port.id));
-  function receive(event:MIDIMessageEvent){if(event.data&&event.currentTarget)message(Array.from(event.data),(event.currentTarget as MIDIInput).id);}
+  function receive(event:MIDIMessageEvent){if(event.data&&event.currentTarget)message(Array.from(event.data),(event.currentTarget as MIDIInput).id,event.timeStamp);}
   for(const input of inputs){input.addEventListener('midimessage',receive);void input.open().catch(e=>error(String(e)));}
   return()=>{for(const input of inputs)input.removeEventListener('midimessage',receive);};
  },[devices,disabled]);

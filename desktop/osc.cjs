@@ -1,3 +1,4 @@
+const {createCyHuluDecoder}=require('./cyhulu.cjs');
 const dgram=require('node:dgram');
 const fs=require('node:fs');
 const {join}=require('node:path');
@@ -81,12 +82,13 @@ function createOscReceiver(directory,onMessages){
  }
  async function stop(id){
   const live=sockets.get(id);if(!live)return;
-  sockets.delete(id);clearTimeout(live.timer);
+  sockets.delete(id);clearTimeout(live.timer);clearTimeout(live.stale);
+  if(live.decoder)onMessages([{endpointId:id,address:'/cyhulu/flute',types:'iif',args:[0,0,0],time:Date.now()}]);
   live.socket.removeAllListeners('message');await new Promise(resolve=>live.socket.close(resolve));
  }
  async function start(e){
   const socket=dgram.createSocket('udp4');
-  const live={socket,batch:[],timer:undefined};
+  const live={socket,batch:[],timer:undefined,decoder:e.id==='cyhulu'?createCyHuluDecoder():null};
   await new Promise((resolve,reject)=>{
    socket.once('error',reject);
    socket.bind(e.port,e.host,()=>{socket.off('error',reject);resolve();});
@@ -94,7 +96,17 @@ function createOscReceiver(directory,onMessages){
   socket.on('error',()=>{void serial(async()=>{if(sockets.get(e.id)===live)await stop(e.id);});});
   socket.on('message',packet=>{
    let messages;try{messages=parseOsc(packet);}catch{return;}
-   for(const message of messages){message.endpointId=e.id;live.batch.push(message);}
+   for(const message of messages){
+    message.endpointId=e.id;live.batch.push(message);
+    const decoded=live.decoder?.decode(message);
+    if(!decoded)continue;
+    for(const sample of decoded)live.batch.push({...sample,endpointId:e.id});
+    clearTimeout(live.stale);
+    live.stale=setTimeout(()=>{
+     const released=live.decoder.reset(Date.now());
+     if(released.length)onMessages(released.map(sample=>({...sample,endpointId:e.id})));
+    },250);
+   }
    if(live.batch.length>2048)live.batch.splice(0,live.batch.length-2048);
    if(live.batch.length&&!live.timer)live.timer=setTimeout(()=>{
     const messages=live.batch;live.batch=[];live.timer=undefined;onMessages(messages);

@@ -2,15 +2,17 @@ const {spawn} = require('node:child_process');
 const {accessSync, existsSync, constants, readFileSync, writeFileSync, renameSync} = require('node:fs');
 const {createInterface} = require('node:readline');
 
+const {createPerformanceMir} = require('./performance-mir.cjs');
 const {join, dirname} = require('node:path');
 
 function engineName(platform = process.platform) {
  return platform === 'win32' ? 'ShallowGrooveEngine.exe' : 'ShallowGrooveEngine';
 }
 
-function createNativeAudio({binary, args = [], platform = process.platform, arch = process.arch, onEvent = () => {}, timeout = 30000}) {
+function createNativeAudio({binary, directory, args = [], platform = process.platform, arch = process.arch, onEvent = () => {}, timeout = 30000}) {
  let session;
  let nextId = 0;
+ const mir = createPerformanceMir({directory});
 
  function status() {
   let available = (platform === 'darwin' && arch === 'arm64') || (platform === 'win32' && arch === 'x64');
@@ -23,7 +25,7 @@ function createNativeAudio({binary, args = [], platform = process.platform, arch
  function closeSession(current, reason) {
   if (current.closed) return;
   current.closed = true;
-  if (session === current) session = undefined;
+  if (session === current) { session = undefined; mir.stop(); }
   for (const entry of current.pending.values()) {
    clearTimeout(entry.timer);
    entry.reject(reason);
@@ -39,7 +41,7 @@ function createNativeAudio({binary, args = [], platform = process.platform, arch
   const library = join(dirname(binary), 'faust');
   const env = existsSync(join(library, 'stdfaust.lib')) ? {...process.env, SG_FAUST_LIBRARY_DIR:library} : process.env;
   const child = spawn(binary, args, {env, windowsHide:true, stdio: ['pipe', 'pipe', 'pipe']});
-  const current = {child, pending: new Map(), stopping: false, closed: false, diagnostics: ''};
+  const current = {child, pending: new Map(), stopping: false, closed: false, diagnostics: '', captureRevision:0};
   session = current;
   current.exited = new Promise(resolve => child.once('close', resolve));
   child.stderr.setEncoding('utf8').on('data', chunk => {
@@ -60,6 +62,10 @@ function createNativeAudio({binary, args = [], platform = process.platform, arch
    try { message = JSON.parse(line); } catch { return abort(Error('Invalid native audio response')); }
    if (!message || typeof message !== 'object') return abort(Error('Invalid native audio response'));
    if (typeof message.event === 'string' && message.id === undefined) {
+    if (message.event === 'deviceLost') {
+     mir.stop();
+     current.captureRevision = nextId;
+    }
     onEvent(message);
     return;
    }
@@ -67,7 +73,21 @@ function createNativeAudio({binary, args = [], platform = process.platform, arch
    if (!entry) return;
    clearTimeout(entry.timer);
    current.pending.delete(message.id);
-   if (message.ok === true) entry.resolve(message);
+   if (['performanceAudio','load','configureOutput','releaseOutput'].includes(entry.op)) {
+    current.captureRevision=Math.max(current.captureRevision,message.id);
+    mir.reset();
+   }
+   if (message.ok === true) {
+    if (entry.op === 'performanceAudio') {
+     current.centroid = entry.centroid;
+     if (!current.centroid) mir.stop();
+    }
+    if (entry.op === 'performanceAudioRead') {
+     if (current.centroid && message.id > current.captureRevision) message = mir.read(message);
+     else delete message.pcm;
+    }
+    entry.resolve(message);
+   }
    else entry.reject(Error(String(message.error || 'Native audio request failed')));
   });
   return current;
@@ -80,8 +100,9 @@ function createNativeAudio({binary, args = [], platform = process.platform, arch
   if (Buffer.byteLength(line) > 16 * 1024 * 1024) throw Error('Native audio command exceeds 16 MiB');
   // Delayed UI polling can arrive after a stop or a helper crash.
   if (!session || session.stopping) {
+   if (command.op === 'performanceAudio' && command.enabled === false) return {id, ok:true};
    if (command.op === 'inspectClose') return {id, ok:true};
-   if (command.op === 'inspectRead' || command.op === 'meters') throw Error('Native audio engine is stopped');
+   if (command.op === 'inspectRead' || command.op === 'meters' || command.op === 'performanceAudioRead') throw Error('Native audio engine is stopped');
   }
   const current = start();
   if (current.pending.size >= 1024) throw Error('Native audio engine is busy');
@@ -90,7 +111,7 @@ function createNativeAudio({binary, args = [], platform = process.platform, arch
     current.child.kill('SIGKILL');
     closeSession(current, Error('Native audio request timed out'));
    }, timeout);
-   current.pending.set(id, {resolve, reject, timer});
+   current.pending.set(id, {resolve, reject, timer, op:command.op, centroid:command.enabled === true && command.centroid === true});
    current.child.stdin.write(line);
   });
  }

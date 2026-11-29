@@ -111,5 +111,47 @@ try{
    assert.ok(Math.abs(releases[i]-sampleAt(8+24*i))<=1,'ramped clip release '+i);
   }
  }
+ // Inject a known microphone signal at the same entry point as the JUCE callback.
+ const selected={id:'selected',code:'d=hslider("drive",2,0,4,0.01);process=*(d),*(d);'};
+ const loaded=await command('load',{racks:[{...constant('0.25'),effects:[selected,fx('other')]},constant('0.125')],buses:{master:{gain:.5}}});
+ const optionsAudio={enabled:true,monitor:true,dry:false,envelope:true,centroid:true,windowSize:512,attackMs:10,releaseMs:100,racks:[{track:0,device:'selected'}]};
+ await command('performanceAudio',optionsAudio);
+ await command('performanceDsp',{active:true,enabled:true,bpm:120,beats:4,unit:4,click:false});
+ const inject=(inputLeft,inputRight)=>command('render',{frames:inputLeft.length,inputLeft,inputRight});
+ const steady=Array(512).fill(.25);
+ const stereo=await inject(steady,Array(512).fill(-.125));
+ near(stereo.left.at(-1),.25);near(stereo.right.at(-1),-.125);
+ const measured=await command('performanceAudioRead');
+ assert.equal(measured.position,512);assert.equal(measured.sampleRate,48000);
+ near(measured.envelope,Math.sqrt((.25**2+.125**2)*.5*(1-Math.exp(-512/480))));
+ const pcm=Buffer.from(measured.pcm,'base64');
+ assert.equal(pcm.length,2048);near(pcm.readFloatLE(0),.0625);
+ await inject(Array(512).fill(0));
+ near((await command('performanceAudioRead')).envelope,measured.envelope*Math.exp(-512/(2*4800)));
+ await command('performanceAudio',{...optionsAudio,monitor:false});
+ const silent=await inject(steady);near(peak(silent.left),0);
+ assert.equal((await command('performanceAudioRead')).position,1536);
+ await command('performanceAudio',{...optionsAudio,dry:true});
+ const route=loaded.parameters[0].find(p=>p.device==='selected');
+ await command('setParam',{track:0,device:'selected',address:route.address,value:3});
+ const mono=await inject(steady);near(mono.left.at(-1),.5);near(mono.right.at(-1),.5);
+ await command('bypass',{track:0,device:'selected',bypassed:true});
+ near((await inject(steady)).left.at(-1),.25);
+ await assert.rejects(command('performanceAudio',{...optionsAudio,racks:[{track:0,device:'missing'}]}));
+ await assert.rejects(command('performanceAudio',{...optionsAudio,windowSize:513}));
+ await command('performanceAudio',{...optionsAudio,enabled:false,racks:[]});
+ near(peak((await inject(steady)).left),0);
+ const off=await command('performanceAudioRead');
+ assert.equal(off.position,0);assert.equal(off.pcm,undefined);assert.equal(off.envelope,undefined);
+ // With identical attack/release and many sine periods the detector converges to RMS.
+ await command('performanceAudio',{...optionsAudio,monitor:false,attackMs:50,releaseMs:50});
+ const tone=Array.from({length:24000},(_,i)=>.5*Math.sin(2*Math.PI*1000*i/48000));
+ await inject(tone,tone.map(v=>-v));
+ const antiphase=await command('performanceAudioRead');
+ assert.ok(Math.abs(antiphase.envelope-.5/Math.sqrt(2))<.001);
+ assert.ok(Buffer.from(antiphase.pcm,'base64').every(x=>x===0));
+ await command('load',{racks:[constant('0.25')]});
+ const fresh=await command('performanceAudioRead');
+ assert.equal(fresh.position,0);assert.equal(fresh.envelope,0);assert.equal(fresh.pcm,undefined);
  await command('quit');console.log('Native transport, routing, Session tempo ramps, monitoring and failed-swap rollback passed');
 }finally{child.stdin.end();child.kill();}

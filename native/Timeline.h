@@ -2,6 +2,7 @@
 #include "RackJson.h"
 #include "SessionSlots.h"
 #include "Metronome.h"
+#include "PerformanceAudio.h"
 #include <algorithm>
 #include <array>
 #include <deque>
@@ -29,18 +30,18 @@ struct Track {
 struct Timeline {
  Metronome metronome;
  bool performance=false,dsp=false;
- double outputGain=1,beatPhase=0,performanceBpm=120;
- int performanceBeat=0,performanceBeats=4,performanceUnit=4;
+ double outputGain=1,performanceQuarter=0,performanceBpm=120;
+ int64_t nextPerformanceBeat=0;
+ int performanceBeats=4,performanceUnit=4;
  void renderPerformance(float* l,float* r,int n){
   if(!dsp&&outputGain<=0)return;
-  const double step=performanceBpm*performanceUnit/(240*rate);
+  const double step=performanceBpm/(60*rate);
   for(int i=0;i<n;i++){
-   if(dsp&&beatPhase>=1){
-    beatPhase-=1;
-    if(metronome.enabled)metronome.click(performanceBeat==0);
-    performanceBeat=(performanceBeat+1)%performanceBeats;
+   if(dsp&&performanceQuarter+step*.5>=nextPerformanceBeat*4./performanceUnit){
+    if(metronome.enabled)metronome.click(nextPerformanceBeat%performanceBeats==0);
+    ++nextPerformanceBeat;
    }
-   if(dsp)beatPhase+=step;
+   if(dsp)performanceQuarter+=step;
    if(metronome.age>=0)metronome.tone(l+i,r+i,1,rate);
    outputGain=std::clamp(outputGain+(dsp?1:-1)/(rate*.008),0.,1.);
    l[i]*=float(outputGain);r[i]*=float(outputGain);
@@ -188,7 +189,7 @@ struct Timeline {
   static const std::array<uint32_t,2> ids={parameterId("mixer","send.delay"),parameterId("mixer","send.reverb")};
   return ids[b];
  }
- void mixAudio(float* outL,float* outR,int n,bool offline){
+ void mixAudio(float* outL,float* outR,int n,bool offline,PerformanceAudio* audio,const float* inL,const float* inR){
   for(auto& s:sendsBuffer)for(auto& channel:s)std::fill_n(channel.data(),n,0.f);
   for(auto& channel:sum)std::fill_n(channel.data(),n,0.f);
   for(auto& t:tracks){
@@ -204,6 +205,7 @@ struct Timeline {
     for(size_t b=0;b<2;++b){sendsBuffer[b][0][i]+=left[i]*t.sends[b];sendsBuffer[b][1][i]+=right[i]*t.sends[b];}
    }
   }
+  if(audio&&inL&&inR)audio->mix(sum[0].data(),sum[1].data(),left.data(),right.data(),inL,inR,n,offline);
   for(size_t i=0;i<buses.size();++i){
    auto& bus=buses[i];
    if(!bus.core)continue;
@@ -217,7 +219,7 @@ struct Timeline {
   }
   std::copy_n(sum[0].data(),n,outL);std::copy_n(sum[1].data(),n,outR);
  }
- void render(float* outL,float* outR,int total,bool offline=false) {
+ void render(float* outL,float* outR,int total,bool offline=false,PerformanceAudio* audio=nullptr,const float* inL=nullptr,const float* inR=nullptr) {
   std::fill_n(outL,total,0.f);std::fill_n(outR,total,0.f);
   for(int at=0;at<total;){
    if(performance&&!dsp&&outputGain<=0)return;
@@ -244,7 +246,7 @@ struct Timeline {
     }
    }
    if(rolling)for(auto& t:tracks)t.slot.render(sessionFrame,n,t.notes,clipClock());
-   mixAudio(outL+at,outR+at,n,offline);
+   mixAudio(outL+at,outR+at,n,offline,performance&&dsp?audio:nullptr,inL?inL+at:nullptr,inR?inR+at:nullptr);
    if(performance)renderPerformance(outL+at,outR+at,n);
    else metronome.render(outL+at,outR+at,n,rate,frame,rolling);
    if(rolling){frame+=n;sessionFrame+=n;}

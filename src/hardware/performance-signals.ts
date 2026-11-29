@@ -32,6 +32,16 @@ export class PerformanceSignals {
  snapshot=()=>this.current;
  subscribe=(fn:()=>void)=>{this.listeners.add(fn);return ()=>{this.listeners.delete(fn);};};
  subscribeSettings=(fn:()=>void)=>{this.settingsListeners.add(fn);return ()=>{this.settingsListeners.delete(fn);};};
+ private sampleListeners=new Set<(type:'osc'|'sensor'|'frame'|'midi'|'analysis',key:string,args:readonly OscArgument[],time:number)=>void>();
+ watchSamples(fn:(type:'osc'|'sensor'|'frame'|'midi'|'analysis',key:string,args:readonly OscArgument[],time:number)=>void){
+  this.sampleListeners.add(fn);return ()=>{this.sampleListeners.delete(fn);};
+ }
+ recordAnalysis=({id,value,time}:{id:string;value:number;time:number})=>{for(const fn of this.sampleListeners)fn('analysis',id,[value],time);};
+ recordMidi=(key:string,value:number)=>{for(const fn of this.sampleListeners)fn('midi',key,[value],Date.now());};
+ recordFrame(values:Record<string,number>,time:number){
+  if(!this.sampleListeners.size)return;
+  for(const [id,value] of Object.entries(values))for(const fn of this.sampleListeners)fn('frame',id,[value],time);
+ }
  private learned?:Map<string,LearnedInput>;
  private learnStart=0;
  beginLearn(){this.learned=new Map();this.learnStart=Date.now();}
@@ -86,6 +96,7 @@ export class PerformanceSignals {
   const endpointId=msg.endpointId??'default';
   if(this.initialized&&!this.current.osc.endpoints.some(e=>e.id===endpointId&&e.enabled))return false;
   const key=oscSignalKey(endpointId,msg.address);
+  for(const fn of this.sampleListeners)fn('osc',key,msg.args,msg.time);
   this.record({id:'osc:'+key,kind:'osc',endpointId,name:msg.address,time:msg.time,args:msg.args,types:msg.types});
   if(this.learned){
    const endpoint=this.current.osc.endpoints.find(e=>e.id===endpointId);
@@ -114,6 +125,7 @@ export class PerformanceSignals {
      const key=JSON.stringify(['hex',module.uid,channel]);
      this.learned.set(key,{key,source:name+' · '+module.uid+' / '+channel,value:sample.value,node:{id:key,kind:'sensor',uid:module.uid,channel,name}});
     }
+    for(const fn of this.sampleListeners)fn('sensor',JSON.stringify([module.uid,channel]),[sample.value],sample.at);
     this.record({id,kind:'sensor',name,uid:module.uid,channel,time:sample.at,args:[sample.value]});
    }
   }

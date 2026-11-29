@@ -1,3 +1,4 @@
+import {NativePerformanceInput} from './performance-input.ts';
 import {systemOutput,type NativeOutput,type OutputOptions} from './native-output.ts';
 import {NativeMeters} from './native-inspect.ts';
 import {nativeBeatGrid} from './native-metronome.ts';
@@ -170,11 +171,13 @@ export class NativePreview {
   return this.bridge.request(command);
  };
  readonly meters=new NativeMeters(this.probeRequest);
+ readonly performanceInput:NativePerformanceInput;
  private readonly bridge:NativeBridge;
  private readonly engine:AudioEngine;
  private readonly failed:(e:Error)=>void;
  constructor(bridge:NativeBridge,engine:AudioEngine,failed:(e:Error)=>void,ended:(offset:number)=>void){
   this.bridge=bridge;this.engine=engine;this.failed=failed;
+  this.performanceInput=new NativePerformanceInput(this.probeRequest,message=>{engine.lastError=message;});
   this.off=bridge.onEvent(event=>{
    if(this.closed)return;
    if(event.event==='disconnected'||event.event==='deviceLost'||event.event==='error'){this.failed(Error(String(event.error??'Native audio disconnected')));return;}
@@ -182,7 +185,7 @@ export class NativePreview {
     const data=[event.status,event.data1,event.data2];
     if(typeof event.track==='number')engine.onNativeMidi?.(data,typeof event.position==='number'?event.position:this.position,event.track);
     if(typeof event.deviceId==='string'&&engine.onPerformanceMidiControl){
-     engine.onPerformanceMidiControl({deviceId:event.deviceId,data:(event.status>>4)===13?data.slice(0,2):data});
+     engine.onPerformanceMidiControl({deviceId:event.deviceId,at:typeof event.receivedAtMs==='number'?event.receivedAtMs-performance.timeOrigin:undefined,data:[12,13].includes(event.status>>4)?data.slice(0,2):data});
     }
    }
    const count=this.count;
@@ -226,6 +229,7 @@ export class NativePreview {
  private async installOutput(output:NativeOutput){
   const status=await this.bridge.applyOutput({output,position:this.engine.position,graph:nativeGraph(this.engine),monitor:this.engine.nativeMonitor,midiInputs:this.midiIds});
   if(this.closed||this.engine.native!==this)throw Error('Native session changed');
+  this.performanceInput.reset();
   this.output={...output};this.readDetails(status);this.hardware.clear();
   if(this.performanceRoutes.length)await this.bridge.request({op:'setPerformanceMidiRoutes',routes:this.performanceRoutes});
  }
@@ -243,6 +247,7 @@ export class NativePreview {
  async replace(track:ChannelTarget,preset:ReturnType<typeof nativeBus>|ReturnType<typeof nativePreset>){
   await this.bridge.request({op:'replaceRack',track,preset});
   if(this.closed)throw Error('Native engine changed while compiling');
+  this.performanceInput.reset();
   this.hardware.clear();
  }
  async refreshMidiInputs(){this.readDetails(await this.bridge.request({op:'status'}));}

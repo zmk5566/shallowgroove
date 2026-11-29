@@ -1,12 +1,17 @@
-import {oscSignalKey,isPerformanceUnitSource,retriggerDivisions,type PerformanceGraph,type PerformanceNode} from '../model/performance.ts';
+import {isLooperNode,oscSignalKey,isPerformanceUnitSource,retriggerDivisions,type PerformanceGraph,type PerformanceNode} from '../model/performance.ts';
 const syncBeats=retriggerDivisions.map(option=>option.beats).sort((a,b)=>a-b);
 const clamp=(n:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,n));
-type Output={track:number;channel:number};
+type Output={track:number;channel:number;looper?:string;keyboard?:string};
+const sameSink=(a:Output,b:Output)=>a.track===b.track&&a.looper===b.looper&&a.keyboard===b.keyboard;
 type Track={id:string;midi_channel:number};
-type Held={output:Output;notes:Set<number>;pedal:boolean};
+type StreamRoute={kind:'ai'|'keyboard'|'device';source:string;output:Output};
+type Held={routeId?:string;output:Output;notes:Set<number>;pedal:boolean};
 type Voice={nodeId:string;pitch:number;velocity:number;lengthMs:number;trigger?:string;oscKey?:string;risingId?:string;gate?:string;output:Output};
 type Pulse={interval:number;next:number};
 export class PerformanceMidi {
+ private streams=new Map<string,StreamRoute>();
+ private keyboardFeedback?: (id:string,data:number[])=>void;
+ private listen:((id:string,data:number[])=>void)|undefined;
  private held=new Map<string,Held>();
  private inputs=new Map<string,Map<number,Output>>();
  private pulses=new Map<string,Pulse>();
@@ -19,16 +24,39 @@ export class PerformanceMidi {
  private deadline=Infinity;
  private send:(track:number,data:number[])=>void;
  private now:()=>number;
- constructor(send:(track:number,data:number[])=>void,now=()=>performance.now()){this.send=send;this.now=now;}
- private deliver(owner:string,output:Output,data:number[]){
+ private clockPorts:{input:'reset'|'tap';fire?:(at:number)=>void;binding?:string;held?:boolean;event?:string;osc?:string}[];
+ constructor(send:(track:number,data:number[])=>void,now=()=>performance.now(),listen?:(id:string,data:number[])=>void,onReset?:()=>void,onTap?:(at:number)=>void,keyboardFeedback?:(id:string,data:number[])=>void){
+  this.clockPorts=[{input:'reset',fire:onReset},{input:'tap',fire:onTap}];
+  this.send=send;this.now=now;this.listen=listen;this.keyboardFeedback=keyboardFeedback;
+ }
+ private dispatch(output:Output,data:number[]){
+  if(output.keyboard){
+   this.keyboardFeedback?.(output.keyboard,data);
+   this.emitStream('keyboard',output.keyboard,data,true);
+  }else if(output.looper)this.listen?.(output.looper,data);
+  else this.send(output.track,data);
+ }
+ generatedMidi(source:string,data:number[]){this.emitStream('ai',source,data);}
+ keyboardMidi(id:string,data:number[]){this.emitStream('keyboard',id,data);}
+ inputKeyboardDevice(deviceId:string,data:number[]){this.emitStream('device',deviceId,data);}
+ private emitStream(kind:StreamRoute['kind'],source:string,data:number[],through=false){
+  if(data.length<2||data[0]<128||data[0]>=240)return;
+  for(const [id,route] of this.streams){
+   if(route.kind!==kind||route.source!==source)continue;
+   const owner=JSON.stringify(['stream',id,through,data[0]&15]);
+   if(data[0]>>4===11&&(data[1]===120||data[1]===123))this.release(owner);
+   else this.deliver(owner,route.output,data,id);
+  }
+ }
+ private deliver(owner:string,output:Output,data:number[],routeId?:string){
   const [status,a,b]=data,kind=status>>4;
   let h=this.held.get(owner);
   const on=kind===9&&b>0,off=kind===8||(kind===9&&b===0),pedal=kind===11&&a===64;
   if(on||(pedal&&b>=64)){
-   if(!h){h={output,notes:new Set(),pedal:false};this.held.set(owner,h);}
+   if(!h){h={routeId,output,notes:new Set(),pedal:false};this.held.set(owner,h);}
    if(on){
-    const already=[...this.held.values()].some(other=>other!==h&&other.output.track===output.track&&other.notes.has(a));
-    if(h.notes.has(a)&&!already)this.send(output.track,[128|output.channel,a,0]);
+    const already=[...this.held.values()].some(other=>other!==h&&sameSink(other.output,output)&&other.notes.has(a));
+    if(h.notes.has(a)&&!already)this.dispatch(output,[128|output.channel,a,0]);
     h.notes.add(a);if(already)return;
    }else h.pedal=true;
   }else if(off||pedal){
@@ -36,9 +64,9 @@ export class PerformanceMidi {
    if(off&&!h.notes.delete(a))return;
    if(pedal)h.pedal=false;
    if(!h.notes.size&&!h.pedal)this.held.delete(owner);
-   if([...this.held.values()].some(other=>other.output.track===output.track&&(off?other.notes.has(a):other.pedal)))return;
+   if([...this.held.values()].some(other=>sameSink(other.output,output)&&(off?other.notes.has(a):other.pedal)))return;
   }
-  this.send(output.track,[(status&240)|output.channel,...data.slice(1)]);
+  this.dispatch(output,[(status&240)|output.channel,...data.slice(1)]);
  }
  private release(owner:string){
   const held=this.held.get(owner);if(!held)return;
@@ -56,13 +84,18 @@ export class PerformanceMidi {
  disconnect(deviceId:string){
   for(const track of this.inputs.get(deviceId)?.keys()??[])this.releaseInput(deviceId,track);
   this.inputs.delete(deviceId);
+  for(const [id,route] of this.streams)if(route.kind==='device'&&route.source===deviceId)this.releaseStream(id);
+ }
+ private releaseStream(id:string){
+  for(const [owner,held] of this.held)if(held.routeId===id)this.release(owner);
  }
  private releaseInput(id:string,track:number){
   for(let ch=0;ch<16;ch++)this.release(JSON.stringify(['input',id,track,ch]));
  }
- sync(graph:PerformanceGraph|undefined,tracks:Track[],values:Record<string,number>,bpm:number,webDevices:string[],armed:number){
+ sync(graph:PerformanceGraph|undefined,tracks:Track[],values:Record<string,number>,bpm:number,webDevices:string[],armed:number,eventAt?:number){
   const nodes=new Map(graph?.nodes.map(n=>[n.id,n])),routes=graph?.routes??[];
   const inputs=new Map<string,Map<number,Output>>(),nativeRoutes=new Map<string,{deviceId:string;track:number}>();
+  const streams=new Map<string,StreamRoute>();
   const voices=new Map<string,Voice>(),pulses=new Map<string,Pulse>();
   const now=this.now(),web=new Set(webDevices);
   const inputsOf=new Map(routes.filter(r=>r.input!=='midi').map(r=>[JSON.stringify([r.target,r.input]),r]));
@@ -109,20 +142,54 @@ export class PerformanceMidi {
    if(pitch!==undefined)this.pitches[node.id]=pitch;
    if(pitch!==undefined&&velocity!==undefined&&lengthMs!==undefined)notes.set(node.id,{pitch,velocity,lengthMs});
   }
+  const schedulePulse=(trigger:Extract<PerformanceNode,{kind:'retrigger'}>)=>{
+   if(!activeClocks.has(trigger.id))return false;
+   const units=this.intervals[trigger.id];
+   const interval=trigger.timing==='free'?units:Math.max(1,60000*units/bpm);
+   if(!(interval>0&&Number.isFinite(interval)))return false;
+   const old=this.pulses.get(trigger.id);
+   const next=old?(old.interval===interval?old.next:now+Math.max(0,(old.next-now)/old.interval)*interval):now;
+   pulses.set(trigger.id,{interval,next});return true;
+  };
+  for(const port of this.clockPorts){
+   const route=routes.find(r=>r.input===port.input&&nodes.get(r.target)?.kind==='clock');
+   const source=route&&nodes.get(route.source);
+   port.event=undefined;port.osc=undefined;
+   if(source?.kind==='retrigger'){if(schedulePulse(source))port.event=source.id;}
+   else if(source?.kind==='threshold')port.event=source.id;
+   else if(source?.kind==='osc-input'&&source.output==='trigger')port.osc=oscSignalKey(source.endpointId,source.address);
+   const binding=route&&JSON.stringify([route.id,route.source,route.target]);
+   const held=!!source&&values[source.id]>=.5;
+   const pressed=binding&&binding===port.binding&&!port.event&&!port.osc&&source?.kind!=='retrigger'&&held&&!port.held;
+   port.binding=binding;port.held=held;
+   if(pressed)port.fire?.(eventAt??now);
+  }
   for(const route of routes){
    if(route.input!=='midi')continue;
    const source=nodes.get(route.source),dest=nodes.get(route.target);
-   if(dest?.device!=='instrument')continue;
-   const track=tracks.findIndex(t=>t.id===dest.trackId);if(track<0)continue;
+   if(!dest)continue;
+   let output:Output;
+   if(dest.kind==='keyboard')output={track:-1,channel:0,keyboard:dest.id};
+   else if(isLooperNode(dest))output={track:-1,channel:0,looper:dest.id};
+   else{
+    const track=tracks.findIndex(t=>t.id===dest.trackId);
+    if(dest.device!=='instrument'||track<0)continue;
+    output={track,channel:tracks[track].midi_channel-1};
+   }
+   if(isLooperNode(source)||source?.kind==='keyboard'){
+    streams.set(route.id,{kind:isLooperNode(source)?'ai':'keyboard',source:source.id,output});continue;
+   }
    if(source?.kind==='midi-input'){
-    const deviceId=source.midiDeviceId;
+    const deviceId=source.midiDeviceId,track=output.track;
+    if(output.keyboard){streams.set(route.id,{kind:'device',source:deviceId,output});continue;}
+    if(output.looper)continue; // Physical inputs reach the looper once per device, independent of monitor routes.
     nativeRoutes.set(JSON.stringify([deviceId,track]),{deviceId,track});
     if(web.has(deviceId))addInput(deviceId,track);
    }else if(source?.kind==='note'){
     const note=notes.get(source.id);if(!note)continue;
     const gateRoute=inputsOf.get(JSON.stringify([source.id,'gate']));
     if(gateRoute){
-     const open=Number(values[gateRoute.source]>=.5);
+     const open=Number(values[gateRoute.source]>0);
      readings[gateRoute.id]=open;
      if(!open)continue;
     }
@@ -130,15 +197,9 @@ export class PerformanceMidi {
     const trigger=triggerRoute&&nodes.get(triggerRoute.source);
     const oscKey=trigger?.kind==='osc-input'?oscSignalKey(trigger.endpointId,trigger.address):undefined;
     if(triggerRoute&&oscKey===undefined&&trigger?.kind!=='threshold'){
-     if(trigger?.kind!=='retrigger'||!activeClocks.has(trigger.id))continue;
-     const units=this.intervals[trigger.id];if(units===undefined)continue;
-     const interval=trigger.timing==='free'?units:Math.max(1,60000*units/bpm);
-     if(!(interval>0&&Number.isFinite(interval)))continue;
-     const old=this.pulses.get(trigger.id);
-     const next=old?(old.interval===interval?old.next:now+Math.max(0,(old.next-now)/old.interval)*interval):now;
-     pulses.set(trigger.id,{interval,next});
+     if(trigger?.kind!=='retrigger'||!schedulePulse(trigger))continue;
     }
-    voices.set(route.id,{nodeId:source.id,...note,trigger:triggerRoute?.source,gate:gateRoute?.source,risingId:trigger?.kind==='threshold'?trigger.id:undefined,oscKey,output:{track,channel:tracks[track].midi_channel-1}});
+    voices.set(route.id,{nodeId:source.id,...note,trigger:triggerRoute?.source,gate:gateRoute?.source,risingId:trigger?.kind==='threshold'?trigger.id:undefined,oscKey,output});
    }
   }
   for(const [id,targets] of this.inputs){
@@ -146,11 +207,18 @@ export class PerformanceMidi {
   }
   for(const [id,v] of this.voices){
    const next=voices.get(id);
-   if(!next||next.nodeId!==v.nodeId||next.risingId!==v.risingId||next.gate!==v.gate||next.trigger!==v.trigger||next.oscKey!==v.oscKey||next.output.track!==v.output.track||next.output.channel!==v.output.channel){
+   if(!next||next.nodeId!==v.nodeId||next.risingId!==v.risingId||next.gate!==v.gate||next.trigger!==v.trigger||next.oscKey!==v.oscKey||!sameSink(next.output,v.output)||next.output.channel!==v.output.channel){
     this.release('note:'+id);this.ends.delete(id);
    }
   }
+  for(const [id,old] of this.streams){
+   const next=streams.get(id);
+   if(!next||next.kind!==old.kind||next.source!==old.source||!sameSink(next.output,old.output)||next.output.channel!==old.output.channel)this.releaseStream(id);
+  }
+  this.streams=streams;
   for(const [id,v] of voices){
+   const source=nodes.get(v.nodeId),owner='note:'+id,held=this.held.get(owner);
+   if(v.gate!==undefined&&held&&source?.kind==='note'&&source.followPitchWhileHeld&&!held.notes.has(v.pitch))this.release(owner);
    if(v.gate!==undefined&&!this.held.has('note:'+id))this.deliver('note:'+id,v.output,[144,v.pitch,v.velocity]);
   }
   this.inputs=inputs;this.voices=voices;this.pulses=pulses;
@@ -161,13 +229,15 @@ export class PerformanceMidi {
   this.release('note:'+route);this.deliver('note:'+route,v.output,[144,v.pitch,v.velocity]);
   this.ends.set(route,now+v.lengthMs);
  }
- thresholdTrigger(id:string){
+ thresholdTrigger(id:string,eventAt=this.now()){
+  for(const port of this.clockPorts)if(port.event===id)port.fire?.(eventAt);
   const now=this.now();
   for(const [route,v] of this.voices)if(v.risingId===id)this.playVoice(route,v,now);
   this.tick();
  }
- oscTrigger(address:string,endpointId?:string){
+ oscTrigger(address:string,endpointId?:string,eventAt=this.now()){
   const now=this.now(),key=oscSignalKey(endpointId,address);
+  for(const port of this.clockPorts)if(port.osc===key)port.fire?.(eventAt);
   for(const [route,v] of this.voices)if(v.oscKey===key)this.playVoice(route,v,now);
   this.tick();
  }
@@ -180,6 +250,7 @@ export class PerformanceMidi {
   const now=this.now();
   for(const [id,end] of this.ends)if(end<=now){this.release('note:'+id);this.ends.delete(id);}
   for(const [id,pulse] of this.pulses)if(pulse.next<=now){
+   for(const port of this.clockPorts)if(port.event===id)port.fire?.(now);
    for(const [route,v] of this.voices)if(v.trigger===id)this.playVoice(route,v,now);
    // Preserve pulse phase without queuing a burst after a suspended renderer.
    pulse.next+=(1+Math.floor((now-pulse.next)/pulse.interval))*pulse.interval;
@@ -190,8 +261,9 @@ export class PerformanceMidi {
   if(Number.isFinite(next))this.timer=setTimeout(()=>{this.deadline=Infinity;this.tick();},Math.min(2147483647,Math.max(1,next-now)));
  }
  stop(){
+  for(const port of this.clockPorts){port.binding=port.event=port.osc=undefined;port.held=false;}
   clearTimeout(this.timer);this.deadline=Infinity;
   for(const owner of this.held.keys())this.release(owner);
-  this.inputs.clear();this.voices.clear();this.pulses.clear();this.ends.clear();
+  this.streams.clear();this.inputs.clear();this.voices.clear();this.pulses.clear();this.ends.clear();
  }
 }

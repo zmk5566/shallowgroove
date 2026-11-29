@@ -45,6 +45,22 @@ try{
  for(const frame of [0,24000])assert.ok(energy(performance.slice(frame,frame+2000))>.1);
  assert.equal(energy(performance.slice(3000,24000)),0);
  assert.equal((await request('status')).position,stopped);
+ // Reset between beats and change to 3/8. The next rendered sample starts the new downbeat.
+ const reset={...dsp,reset:true,beats:3,unit:8};
+ await request('performanceDsp',reset);
+ const restarted=(await request('render',{frames:38000})).left;
+ for(const frame of [0,12000,24000,36000])assert.ok(energy(restarted.slice(frame,frame+2000))>.1);
+ assert.deepEqual(restarted.slice(0,128),restarted.slice(36000,36128));
+ assert.notDeepEqual(restarted.slice(0,128),restarted.slice(12000,12128));
+ assert.equal(energy(restarted.slice(2500,12000)),0);
+ assert.equal((await request('status')).position,stopped);
+ await request('performanceDsp',{...reset,click:false});
+ assert.equal(energy((await request('render',{frames:13000})).left),0);
+ await request('midi',{track:0,status:0x90,data1:60,data2:100});
+ assert.ok(energy((await request('render',{frames:512})).left)>.1);
+ await request('performanceDsp',{...reset,click:false});
+ assert.ok(energy((await request('render',{frames:512})).left)>.1);
+ await request('midi',{track:0,status:0x80,data1:60,data2:0});
  await request('performanceDsp',{...dsp,enabled:false});
  await request('render',{frames:512});
  assert.equal(energy((await request('render',{frames:30000})).left),0);

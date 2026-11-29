@@ -54,11 +54,20 @@ export class PerformanceControls{
  private thresholds=new Map<string,boolean>();
  readonly risingThresholds:string[]=[];
  values:Record<string,number>={};
- frame(graph:PerformanceGraph,engine:AudioEngine,connectors:Connector[],subscribe:(id:string,uid:string,channel:number)=>void,keep:Set<string>,now:number,oscValues?:ReadonlyMap<string,readonly (number|string|boolean|null)[]>,midiValues?:ReadonlyMap<string,number>){
+ frame(graph:PerformanceGraph,engine:AudioEngine,connectors:Connector[],subscribe:(id:string,uid:string,channel:number)=>void,keep:Set<string>,now:number,oscValues?:ReadonlyMap<string,readonly (number|string|boolean|null)[]>,midiValues?:ReadonlyMap<string,number>,looperExpression?:(id:string)=>number|undefined){
   const values:Record<string,number>=Object.create(null);
   const nodes=new Map(graph.nodes.map(n=>[n.id,n]));
   const subscriptions=new Set<string>();
   for(const n of graph.nodes){
+   if(n.kind==='ai-accompaniment'||n.kind==='ai-call-response'){
+    const value=looperExpression?.(n.id);if(value!==undefined)values[n.id]=value;
+    continue;
+   }
+   if(n.kind==='audio-input'||n.kind==='envelope'||n.kind==='spectral-centroid'){
+    const v=engine.performanceDsp===true?engine.native?.performanceInput.values[n.id]:undefined;
+    if(v!==undefined)values[n.id]=v;
+    continue;
+   }
    if(n.kind==='osc-input'&&n.output==='value'){
     const sample=oscValues?.get(oscSignalKey(n.endpointId,n.address))?.[n.argument];
     if(typeof sample==='boolean')values[n.id]=Number(sample);
