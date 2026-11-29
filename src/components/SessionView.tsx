@@ -24,6 +24,7 @@ export function SessionView({project,zh,selected,disabled,onScenes,onCreate,onEd
  <div className="session-tools"><button disabled={disabled} onClick={()=>onScenes([...rows,{id:crypto.randomUUID(),name:String(rows.length+1),slots:[]}])}>{zh?'＋ 场景':'＋ Scene'}</button>{project.tracks.some(track=>track.clipRefs?.length)&&<button disabled={disabled} onClick={()=>{const next=fillArrangementSlots(project);if(next!==project.scenes)onScenes(next);}}>{zh?'补齐编曲 Clip':'Fill from Arrangement'}</button>}</div>
  <div className="session-rows" onScroll={e=>e.currentTarget.style.setProperty('--scene-scroll-top',e.currentTarget.scrollTop+'px')}><div className="session-scroll" tabIndex={0} role="region" aria-label={zh?'现场轨道':'Session tracks'}><table><thead><tr>{project.tracks.map((t,i)=><th key={t.id} className={i===selected?'selected':''} scope="col">{t.name}</th>)}</tr></thead>
  <tbody>{rows.map(scene=><tr key={scene.id}>{project.tracks.map((t,i)=>{
+  if(t.kind==='audio')return <td key={t.id} title={zh?'音频片段在编曲中编辑':'Edit audio clips in Arrangement'}>—</td>;
   const slot=scene.slots.find(s=>s.trackId===t.id),clip=clips.find(c=>c.id===slot?.clipId),status=state(i);
   const queued=status.pending?.sceneId===scene.id&&status.pending.clip?.id===clip?.id;
   const active=status.active?.sceneId===scene.id&&status.active.clip?.id===clip?.id;

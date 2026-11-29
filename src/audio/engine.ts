@@ -1,3 +1,5 @@
+import {withAudioExtent} from '../model/audio-clips.ts';
+import {ArrangementAudio,arrangementDuration} from './arrangement-audio';
 import type {NativeOutput} from './native-output';
 import {NativePreview,nativePreset,nativeGraph,nativeBus,nativeChannel,busNames} from './native-preview';
 import type {LibraryRef,LibraryEntry} from '../model/user-library';
@@ -19,6 +21,7 @@ export interface Control {address:string;label:string;min:number;max:number;step
 export interface Compiled {voiceFactory:FaustDspFactory;mixerModule:WebAssembly.Module;effectFactory:FaustDspFactory|null}
 interface Voice {libraryRef?:LibraryRef;compiled:Compiled;code:string;rack:TrackRack;trim:number;basePan:number;node:FaustPolyAudioWorkletNode;output:GainNode;gain:GainNode;pan:StereoPannerNode;analyser:AnalyserNode;values:Record<string,number>}
 export class AudioEngine {
+ private arrangementAudio=new ArrangementAudio();
  context:AudioContext|null=null; voices:Voice[]=[]; controls:Control[]=[]; playing=false; loop=false; startTime=0; duration=0; project:Project|null=null;
  effects:EffectsRack|null=null; private master:GainNode|null=null; private tempoCursor=0;
  native:NativePreview|null=null;
@@ -103,7 +106,7 @@ export class AudioEngine {
  lastError=""; private playRequest=0;
  private stoppedPosition=0;
  timingProject:Project|null=null;
- private effectiveTiming(project:Project):Project{const hardware=this.hardwareValues.get(hardwareKey({trackId:'master',device:'mixer',address:'bpm'}));return {...project,timing:hardware?{...project.timing,bpm:hardware.value}:project.timing,automation:project.automation?.map(l=>isTempoTarget(l)&&(hardware||this.automationOverrides.has(l.id))?{...l,mode:'off'}:l)};}
+ private effectiveTiming(project:Project):Project{const hardware=this.hardwareValues.get(hardwareKey({trackId:'master',device:'mixer',address:'bpm'}));return withAudioExtent({...project,timing:hardware?{...project.timing,bpm:hardware.value}:project.timing,automation:project.automation?.map(l=>isTempoTarget(l)&&(hardware||this.automationOverrides.has(l.id))?{...l,mode:'off'}:l)});}
  mixerOutput(track:ChannelTarget):AudioNode|null{
   if(typeof track==='number')return this.voices[track]?.pan??null;
   if(track==='master')return this.master;
@@ -189,8 +192,8 @@ export class AudioEngine {
    const control=this.mixerControls(channel).find(c=>c.address===lane.address);if(!control||!rack)return null;
    if(typeof channel==='number'&&voice&&track){
     if(lane.address.startsWith('send.')){const kind=lane.address.slice(5) as 'delay'|'reverb';return {param:rack.tracks[index].sends[kind].gain,control,base:rack.tracks[index].amounts[kind],mapValue:(n:number)=>n};}
-    if(lane.address==='pan')return {param:voice.pan.pan,control,base:Math.max(-1,Math.min(1,track.pan+voice.basePan)),mapValue:(n:number)=>Math.max(-1,Math.min(1,n+voice.basePan))};
-    const muted=track.mute||(this.project!.tracks.some(t=>t.solo)&&!track.solo),factor=muted?0:.2*voice.trim;return {param:voice.gain.gain,control,base:track.gain*factor,mapValue:(n:number)=>n*factor};
+    if(lane.address==='pan'){const offset=track.kind==='audio'?0:voice.basePan;return {param:voice.pan.pan,control,base:Math.max(-1,Math.min(1,track.pan+offset)),mapValue:(n:number)=>Math.max(-1,Math.min(1,n+offset))};}
+    const muted=track.mute||(this.project!.tracks.some(t=>t.solo)&&!track.solo),factor=muted?0:(track.kind==='audio'?1:.2*voice.trim);return {param:voice.gain.gain,control,base:track.gain*factor,mapValue:(n:number)=>n*factor};
    }
    const bus=channel==='master'?rack.master:rack.returns[channel as 'delay'|'reverb'];return bus?{param:bus.gain.gain,control,base:bus.muted?0:bus.level,mapValue:(n:number)=>bus.muted?0:n}:null;
   }
@@ -356,12 +359,15 @@ export class AudioEngine {
    this.native.mix(track,address);
    if(muteChanged&&typeof track==='string'&&this.hasNativeGainLane(track))this.updateNativeSequence();
   };
-  this.effects.onMix=(channel,address)=>{const id=typeof channel==='number'?this.project?.tracks[channel]?.id:channel;if(id)this.overrideAutomation(id,'mixer',address);};this.effects.onParameter=(device,address)=>{for(const l of this.project?.automation??[])if(l.device===device.id&&l.address===address)this.overrideAutomation(l.trackId,l.device,address);};this.project=project;this.timingProject=this.effectiveTiming(project);this.duration=tickToSeconds(this.timingProject,project.timing.end_tick);this.events=timeline(this.timingProject);this.stoppedPosition=Math.min(position,this.duration);
+  this.effects.onMix=(channel,address)=>{const id=typeof channel==='number'?this.project?.tracks[channel]?.id:channel;if(id)this.overrideAutomation(id,'mixer',address);};this.effects.onParameter=(device,address)=>{for(const l of this.project?.automation??[])if(l.device===device.id&&l.address===address)this.overrideAutomation(l.trackId,l.device,address);};this.project=project;this.timingProject=this.effectiveTiming(project);this.duration=arrangementDuration(this.timingProject);this.events=timeline(this.timingProject);this.stoppedPosition=Math.min(position,this.duration);
   this.soundSet=soundSet;
   try {await this.effects.initialize();for(const track of project.tracks){
    const {code,patch}=assignedPatch(projectId,track.id,soundSet);
    let compiled=this.cache.get(code);if(!compiled){compiled=await this.compile(code);this.cache.set(code,compiled);}
-   this.voices.push(await this.createVoice(compiled,code,patch?.mix_gain??1,patch?.pan??0));
+   const voice=await this.createVoice(compiled,code,patch?.mix_gain??1,patch?.pan??0);
+   // The existing session format stores one voice per track. Audio regions enter the rack directly.
+   if(track.kind==='audio')voice.node.disconnect();
+   this.voices.push(voice);
   }}
   catch(e){this.releaseVoices();this.effects?.dispose();throw e;}
   this.controls=this.voices[0]?this.describe(this.voices[0].node):[];this.updateMix(project);
@@ -384,7 +390,7 @@ export class AudioEngine {
  async replaceInstrument(index:number,code:string,values?:Record<string,number>){
   if(!this.context||!this.project)throw new Error('Initialize audio first');
   const previous=this.voices[index];
-  if(!previous)throw Error('Instrument not found');
+  if(!previous||this.project.tracks[index]?.kind==='audio')throw Error('Instrument not found');
   const originalNode=previous.node;
   const compiled=await this.compile(code);
   const node=await new FaustPolyDspGenerator().createNode(this.context,16,'ShallowSynth',compiled.voiceFactory,compiled.mixerModule,compiled.effectFactory);
@@ -423,7 +429,7 @@ export class AudioEngine {
   this.requireStopped();
   const libraryRef={id:entry.id,revision:entry.revision,name:entry.name};
   if(entry.kind==='instrument'){
-   if(typeof target!=='number'||replaceEffectId)throw Error('Choose an instrument track');
+   if(typeof target!=='number'||this.project?.tracks[target]?.kind==='audio'||replaceEffectId)throw Error('Choose an instrument track');
    await this.replaceInstrument(target,entry.code,entry.values);
    this.voices[target].libraryRef=libraryRef;
    return 'instrument';
@@ -446,8 +452,8 @@ export class AudioEngine {
  setParameter(index:number,path:string,value:number){if(this.project?.tracks[index])this.overrideAutomation(this.project.tracks[index].id,'instrument',path);const v=this.voices[index];if(v){v.node.setParamValue(path,value);v.values[path]=value;this.native?.parameter(index,'instrument',path,value);}}
  updateMix(project:Project){const old=this.project?.tracks,wasSolo=old?.some(t=>t.solo);const solo=project.tracks.some(t=>t.solo);this.project=project;
   project.tracks.forEach((t,i)=>{const voice=this.voices[i];if(!voice||!this.context)return;
-   voice.gain.gain.setTargetAtTime(t.mute||(solo&&!t.solo)?0:t.gain*0.2*voice.trim,this.context.currentTime,0.01);
-   voice.pan.pan.setTargetAtTime(Math.max(-1,Math.min(1,t.pan+voice.basePan)),this.context.currentTime,0.01);
+   voice.gain.gain.setTargetAtTime(t.mute||(solo&&!t.solo)?0:t.gain*(t.kind==='audio'?1:0.2*voice.trim),this.context.currentTime,0.01);
+   voice.pan.pan.setTargetAtTime(Math.max(-1,Math.min(1,t.pan+(t.kind==='audio'?0:voice.basePan))),this.context.currentTime,0.01);
   });
   if(this.native){
    let refreshGain=false;
@@ -465,7 +471,7 @@ export class AudioEngine {
  setTempoProject(project:Project){
   this.clearClicks();
   const next=this.effectiveTiming(project),wasPlaying=this.playing,position=this.project?retimePosition(this.timingProject??this.project,next,this.position):0;
-  if(this.native){this.project=project;this.timingProject=next;this.duration=tickToSeconds(next,next.timing.end_tick);this.stoppedPosition=Math.min(position,this.duration);this.refreshLoopBounds();
+  if(this.native){this.project=project;this.timingProject=next;this.duration=arrangementDuration(next);this.stoppedPosition=Math.min(position,this.duration);this.refreshLoopBounds();
    if(wasPlaying){const preview=this.native;void preview.play(this.stoppedPosition).catch(e=>{if(this.native===preview)this.failNative(e);});}
    else for(const track of [...this.voices.keys(),...busNames])for(const fx of this.effects!.chain(track).effects){const bpm=fx.controls.find(c=>c.label==='BPM');if(bpm)this.native.parameter(track,fx.id,bpm.address,Math.max(bpm.min,Math.min(bpm.max,this.bpm)));}
    return;}
@@ -473,7 +479,7 @@ export class AudioEngine {
   // Flush future MIDI without clearing currently sounding voices or effect tails.
   this.releaseAutomation();if(this.timer)window.clearInterval(this.timer);this.timer=0;
   for(const voice of this.voices){voice.node.stop();voice.node.start();}this.effects?.retime();
-  this.scheduledMidi=[];this.project=project;this.timingProject=next;this.duration=tickToSeconds(next,next.timing.end_tick);this.events=timeline(next);this.stoppedPosition=Math.min(position,this.duration);this.refreshLoopBounds();
+  this.scheduledMidi=[];this.arrangementAudio.prepare(next,this.context!);this.project=project;this.timingProject=next;this.duration=arrangementDuration(next);this.events=timeline(next);this.stoppedPosition=Math.min(position,this.duration);this.refreshLoopBounds();
   if(wasPlaying&&this.context&&(this.stoppedPosition<this.duration||liveTick!==null)){
    this.startTime=this.context.currentTime-this.stoppedPosition;this.cycle=0;this.cursor=chaseMidi(this.events,this.stoppedPosition).cursor;
    if(liveTick!==null)this.live.rebase(liveTick,this.liveTick(this.context.currentTime));
@@ -485,9 +491,10 @@ export class AudioEngine {
  setClipProject(project:Project,reconcileNotes=false){
   const previous=this.events;
   this.project=project;this.timingProject=this.effectiveTiming(project);
-  this.events=timeline(this.timingProject);this.duration=tickToSeconds(this.timingProject,project.timing.end_tick);
+  this.events=timeline(this.timingProject);this.duration=arrangementDuration(this.timingProject);
   this.refreshLoopBounds();
   if(this.native){this.updateNativeSequence();return;}
+  if(this.playing&&this.context)this.arrangementAudio.prepare(this.timingProject,this.context);
   if(this.playing){
    const elapsed=this.queuedUntil-this.startTime;
    this.cycle=this.cycleAt(elapsed);
@@ -514,6 +521,7 @@ export class AudioEngine {
  private queuedUntil=0;
  private scheduledMidi:{track:number;data:number[];when:number}[]=[];
  private sendTimed(track:number,data:number[],when:number){
+  if(this.project?.tracks[track]?.kind==='audio')return;
   this.voices[track].node.midiMessage(data,when);
   this.scheduledMidi.push({track,data,when});
  }
@@ -656,6 +664,7 @@ export class AudioEngine {
  private beginPlayback(offset:number,lead=.05,slots:{track:number;launch:Launch}[]=[]){
   if(!this.context||!this.project||!this.voices.length||this.duration<=0)return;
   this.stop(false);this.refreshLoopBounds();
+  this.arrangementAudio.prepare(this.timingProject??this.project,this.context);
   if(this.loop&&(offset<this.loopStart||offset>=this.loopEnd))offset=this.loopStart;
   this.stoppedPosition=offset;
   const when=this.context.currentTime+lead;this.startTime=when-offset;this.cycle=0;
@@ -728,6 +737,7 @@ export class AudioEngine {
   }
  }
  monitorMidi(track:number,data:number[]){
+  if(this.project?.tracks[track]?.kind==='audio')return;
   if(this.performanceDsp===false)return;
   if(this.native){this.native.send({op:'midi',track,status:data[0],data1:data[1],data2:data[2]??0});return;}
   if(!this.context||!this.voices[track])return;
@@ -736,7 +746,7 @@ export class AudioEngine {
  }
  private schedule(){if(!this.context||!this.playing)return;this.scheduleAutomation();
   const now=this.context.currentTime;this.scheduledMidi=this.scheduledMidi.filter(m=>m.when>now);
-  const horizon=now+0.25;this.scheduleClicks(now,horizon);this.queuedUntil=horizon;this.scheduleLive(horizon);
+  const horizon=now+0.25;this.arrangementAudio.schedule(this.context,this.timingProject??this.project!,this.startTime,this.stoppedPosition,this.loop,this.loop?this.loopStart:0,this.loop?this.loopEnd:this.duration,horizon,i=>this.voices[i].rack.input);this.scheduleClicks(now,horizon);this.queuedUntil=horizon;this.scheduleLive(horizon);
   for(let when=this.context.currentTime;when<=horizon;when+=.025){const elapsed=Math.max(0,when-this.startTime),seconds=this.songTime(elapsed),p=this.timingProject??this.project!;this.effects?.tempo(bpmAtTick(p,secondsToTick(p,seconds)),when);}
   while(this.playing){
    if(this.cursor>=this.events.length||(this.loop&&this.events[this.cursor].seconds>=this.loopEnd)){
@@ -763,6 +773,7 @@ export class AudioEngine {
  }
  pause(){const slots=this.currentLaunches();this.stop(false);this.pausedSlots=slots;}
  stop(reset=true){
+  this.arrangementAudio.stop();
   if(this.native){this.stoppedPosition=reset?0:this.position;this.native.stop(this.stoppedPosition);this.pausedSlots=[];this.playing=false;this.playRequest++;return;}
   this.clearClicks();
   this.live.clear();this.scheduledMidi=[];this.pausedSlots=[];this.queuedUntil=0;

@@ -76,10 +76,10 @@ async function offlineMixer(sampleRate) {
   return {dsp,params};
  }
  async function rack(spec, instrument) {
-  const voice = instrument ? await device(spec.instrument,true,spec.values) : undefined;
+  const voice = instrument && !spec.audioTrack ? await device(spec.instrument,true,spec.values) : undefined;
   const effects = [];
   for (const fx of spec.effects ?? []) effects.push({...fx,...await device(fx.code,false,fx.values),output:stereo()});
-  return {voice, effects, input:stereo(), gain:spec.gain??1, pan:spec.pan??0,
+  return {voice, effects, clips:[], input:stereo(), gain:spec.gain??1, pan:spec.pan??0,
    delay:spec.sends?.delay??0,reverb:spec.sends?.reverb??0};
  }
  function chain(channel) {
@@ -91,7 +91,7 @@ async function offlineMixer(sampleRate) {
   }
   return current;
  }
- let tracks=[], buses={}, events=[], cursor=0, computed=0, consumed=quantum;
+ let assets=new Map(), tracks=[], buses={}, events=[], cursor=0, computed=0, consumed=quantum;
  let output=stereo();
  const returns=['delay','reverb'];
  function dispatch(event) {
@@ -103,13 +103,30 @@ async function offlineMixer(sampleRate) {
   } else if (event.address) {
    const target=event.device==='instrument'?channel.voice:channel.effects.find(e=>e.id===event.device);
    if (target?.params.has(event.address)) target.dsp.setParamValue(event.address,event.value);
-  } else channel.voice.dsp.midiMessage([event.status,event.data1,event.data2]);
+  } else channel.voice?.dsp.midiMessage([event.status,event.data1,event.data2]);
  }
  function mix() {
   while (cursor<events.length && events[cursor].frame<=computed) dispatch(events[cursor++]);
   for (const bus of Object.values(buses)) clear(bus.input);
   for (const track of tracks) {
-   if (!track.voice.dsp.compute([],track.input)) throw Error('Faust instrument stopped');
+   if(track.voice){
+    if(!track.voice.dsp.compute([],track.input))throw Error('Faust instrument stopped');
+   }else{
+    clear(track.input);
+    for(const c of track.clips){
+     const begin=Math.max(computed,c.start),end=Math.min(computed+quantum,c.end);
+     const a=c.asset;
+     for(let f=begin;f<end;f++){
+      const pos=(c.offset+(f-c.start)/sampleRate)*a.sampleRate,i=Math.floor(pos);
+      if(i>=a.frames)break;
+      for(let ch=0;ch<2;ch++){
+       const k=i*a.channels+Math.min(ch,a.channels-1),v=a.buffer.readInt16LE(k*2);
+       const next=i+1<a.frames?a.buffer.readInt16LE((k+a.channels)*2):v;
+       track.input[ch][f-computed]+=(v+(next-v)*(pos-i))/32768;
+      }
+     }
+    }
+   }
    const signal=chain(track), pan=track.pan, angle=(pan<0?pan+1:pan)*Math.PI/2;
    const c=Math.cos(angle),s=Math.sin(angle);
    for (let i=0;i<quantum;i++) {
@@ -131,12 +148,19 @@ async function offlineMixer(sampleRate) {
  return async command=>{
   switch(command.op) {
    case 'load': {
+    assets=new Map(Object.entries(command.audioAssets??{}).map(([id,a])=>[id,{...a,buffer:Buffer.from(a.pcm,'base64')}]));
     tracks=[];
     for(const spec of command.racks) tracks.push(await rack(spec,true));
     for(const id of [...returns,'master']) buses[id]=await rack(command.buses?.[id]??{},false);
     return {};
    }
    case 'play': {
+    for(const track of tracks)track.clips=[];
+    for(const c of command.audioClips??[]){
+     const asset=assets.get(c.assetId),start=Math.round(c.time*sampleRate);
+     if(!asset)throw Error('Missing audio asset for export');
+     tracks[c.track].clips.push({start,end:start+Math.round(c.duration*sampleRate),offset:c.offset,asset});
+    }
     events=command.events.map(e=>({...e,frame:Math.round(e.time*sampleRate/quantum)*quantum})).sort((a,b)=>a.frame-b.frame);
     computed=cursor=0;consumed=quantum;return {};
    }

@@ -1,5 +1,5 @@
 import {checkProjectVersion} from './project-version.mjs';
-export const sourcePath=/^music\/(?:(?:project|conversation)\.json|(?:tracks|scenes|clips|effects|instruments)\/[A-Za-z0-9_-]+\.(?:json|dsp))$/;
+export const sourcePath=/^music\/(?:(?:project|conversation)\.json|(?:tracks|scenes|clips|effects|instruments|audio)\/[A-Za-z0-9_-]+\.(?:json|dsp))$/;
 export function pathFor(group,id,ext='json'){
  const bytes=new TextEncoder().encode(id);
  let encoded='';for(const n of bytes)encoded+=String.fromCharCode(n);
@@ -33,5 +33,5 @@ export function joinSources(files){
   return {...track,events};
  });
  return JSON.stringify({format:m.format,version:m.version,savedWith:m.savedWith,minAppVersion:m.minAppVersion,name:m.name,editor:m.editor,
-  conversation:files.has('music/conversation.json')?json('music/conversation.json'):undefined,session:{project:{...m.song,tracks,clips,scenes:m.scenes?.map(id=>json(pathFor('scenes',id)))},voices,chains:[...chains,...m.busChains.map(effects)],sends,buses:m.buses}});
+  conversation:files.has('music/conversation.json')?json('music/conversation.json'):undefined,session:{project:{...m.song,...(m.audioAssets?{audioAssets:Object.fromEntries(m.audioAssets.map(id=>[id,json(pathFor('audio',id))]))}:{}),tracks,clips,scenes:m.scenes?.map(id=>json(pathFor('scenes',id)))},voices,chains:[...chains,...m.busChains.map(effects)],sends,buses:m.buses}});
 }

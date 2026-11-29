@@ -53,6 +53,7 @@ uint32_t automationId(const var& source){
 struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce::Timer{
  bool headless;
  Timeline timeline;
+ std::map<std::string,std::shared_ptr<const AudioAsset>> audioAssets;
  PerformanceAudio liveAudio;
  std::mutex lock;
  juce::AudioDeviceManager manager;
@@ -345,9 +346,14 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
   if(racks->size()>64||racks->isEmpty())throw std::runtime_error("Expected 1 to 64 native racks");
   double rate=headless?timeline.rate:deviceRate.load();
   if(rate<=0)throw std::runtime_error("No audio output available");
+  decltype(audioAssets) newAssets;
+  if(const auto* assets=q["audioAssets"].getDynamicObject()){
+   for(const auto& prop:assets->getProperties())
+    newAssets.emplace(prop.name.toString().toStdString(),std::make_shared<AudioAsset>(prop.value));
+  }
   Timeline next(rate);
   for(const auto& r:*racks){
-   auto spec=rack(r);auto core=std::make_unique<Core>();core->load(spec,rate);next.tracks.push_back({std::move(spec),std::move(core)});
+   auto spec=rack(r,bool(r["audioTrack"]));auto core=std::make_unique<Core>();core->load(spec,rate);next.tracks.push_back({std::move(spec),std::move(core)});
    auto& t=next.tracks.back();
    for(size_t i=0;i<2;++i)t.sends[i]=t.sendBase[i]=field(r["sends"],Timeline::busNames[i],0,0,1);
   }
@@ -367,13 +373,21 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
    }
    return true;
   });
-  {std::lock_guard guard(lock);std::swap(next,timeline);old.swap(liveAudio.effects);liveAudio.resetCapture();
+  {std::lock_guard guard(lock);std::swap(next,timeline);newAssets.swap(audioAssets);old.swap(liveAudio.effects);liveAudio.resetCapture();
    liveAudio.set(std::move(config),std::move(effects),rate);receivedCount=0;activeRoutes.clear();refreshRoutes();}
  }
  void play(const var& q){
   const auto* rows=q["events"].getArray();
   if(!rows||rows->size()>1000000||timeline.tracks.empty())throw std::runtime_error("Missing racks or invalid event count");
   Timeline plan(timeline.rate);plan.metronome.configure(q,timeline.rate);plan.tracks.resize(timeline.tracks.size());
+  if(const auto* clips=q["audioClips"].getArray())for(const auto& clip:*clips){
+   const auto id=text(clip,"assetId");
+   auto it=audioAssets.find(id);
+   if(it==audioAssets.end())throw std::runtime_error("Missing arrangement audio asset");
+   const int track=int(number(clip["track"],0,plan.tracks.size()-1));
+   if(!timeline.tracks[track].rack.instrument.empty())throw std::runtime_error("Expected audio track");
+   plan.tracks[track].audio.push_back({it->second,plan.frames(number(clip["time"],0,1e9)),plan.frames(number(clip["duration"],0,1e9)),number(clip["offset"],0,1e9)});
+  }
   for(auto& row:*rows){
    Event e;e.at=plan.frames(number(row["time"],0,1e9));e.track=plan.targetIndex(row["track"]);
    if(has(row,"address")){e.parameter=true;e.change={0,automationId(row),float(number(row["value"],-1e12,1e12))};}
@@ -413,7 +427,7 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
   if(op=="replaceRack"){
    auto index=timeline.targetIndex(q["track"]);auto& target=timeline.target(index);
    if(!target.core)throw std::runtime_error("Missing native rack");
-   bool bus=index>=timeline.tracks.size();auto spec=rack(q["preset"],bus);
+   bool bus=index>=timeline.tracks.size();auto spec=rack(q["preset"],bus||bool(q["preset"]["audioTrack"]));
    PerformanceAudio::Effects replacements,retired;
    for(const auto& [key,core]:liveAudio.effects)if(key.first==index){
     for(const auto& fx:spec.effects)if(fx.id==key.second)replacements[key]=PerformanceAudio::makeEffect(fx,timeline.rate);
@@ -498,7 +512,7 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
    juce::Array<var> rows;auto buses=object();
    for(const auto& t:timeline.tracks){
     auto row=json(t.rack),sends=object();for(size_t i=0;i<2;++i)put(sends,Timeline::busNames[i],t.sendBase[i]);
-    put(row,"sends",sends);rows.add(row);
+    if(t.rack.instrument.empty())put(row,"audioTrack",true);put(row,"sends",sends);rows.add(row);
    }
    for(size_t b=0;b<timeline.buses.size();++b)if(timeline.buses[b].core)put(buses,Timeline::busNames[b],json(timeline.buses[b].rack));
    put(out,"racks",rows);put(out,"buses",buses);return out;
@@ -601,7 +615,7 @@ int main(int argc,char** argv){
   catch(const std::exception& e){result=object();put(result,"ok",false);put(result,"error",String::fromUTF8(e.what()));}
   put(result,"id",q["id"]);send(result);
  };
- auto parse=[](const std::string& line){return line.size()<=64*1024*1024?juce::JSON::parse(String::fromUTF8(line.data(),int(line.size()))):var();};
+ auto parse=[](const std::string& line){return line.size()<=size_t(std::numeric_limits<int>::max())?juce::JSON::parse(String::fromUTF8(line.data(),int(line.size()))):var();};
  if(headless){
   for(std::string line;std::getline(std::cin,line);){
    auto q=parse(line);reply(q);if(q["op"].toString()=="quit")break;

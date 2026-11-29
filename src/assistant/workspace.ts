@@ -1,7 +1,7 @@
 import {defaultPerformancePosition,panelTiles,type PanelTile} from '../model/performance.ts';
 
 export const workspaceViews = ['arrangement', 'session', 'performance'] as const;
-export const workspaceSections = ['overview', 'clips', 'arrangement', 'scenes', 'slots', 'live', 'nodes', 'links', 'routes', 'midiInputs', 'osc', 'devices', 'controls', 'sensors', 'values'] as const;
+export const workspaceSections = ['overview', 'clips', 'audioClips', 'arrangement', 'scenes', 'slots', 'live', 'nodes', 'links', 'routes', 'midiInputs', 'osc', 'devices', 'controls', 'sensors', 'values'] as const;
 export type WorkspaceSection = typeof workspaceSections[number];
 
 function record(value: unknown): Record<string, unknown> {
@@ -49,7 +49,7 @@ export function inspectWorkspace(value: unknown, query: {section?: WorkspaceSect
     case 'slots':
       items = rows(workspace.scenes).flatMap(scene => rows(scene.slots).map(slot => ({sceneId: scene.id, ...slot})));
       break;
-    case 'clips': case 'live': items = rows(workspace[section]); break;
+    case 'audioClips': case 'clips': case 'live': items = rows(workspace[section]); break;
     case 'nodes':{
       const tiles=panelTiles(rows(graph.nodes).map(n=>({id:String(n.id),kind:String(n.kind)})),record(graph.panel) as Record<string,PanelTile>);
       items = rows(graph.nodes).map(node => ({...node,

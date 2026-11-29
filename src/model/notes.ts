@@ -10,7 +10,7 @@ const maximumTick=1e10;
 function integer(value:unknown,min:number,max:number,name:string):number{
  if(typeof value!=='number'||!Number.isSafeInteger(value)||value<min||value>max)throw Error(`${name} must be an integer between ${min} and ${max}`);return value;
 }
-function trackAt(project:Project,index:number){const track=project.tracks[index];if(!Number.isInteger(index)||!track)throw Error('Select a MIDI track');return track;}
+function trackAt(project:Project,index:number){const track=project.tracks[index];if(!Number.isInteger(index)||!track||track.kind==='audio')throw Error('Select a MIDI track');return track;}
 function revisionOf(project:Project,track:Track){
  // Hash all source events, not just the displayed page. Note IDs are scoped to this revision.
  const text=JSON.stringify([track.id,track.midi_channel,project.timing.end_tick,track.clipRefs,track.events]);let a=2166136261,b=5381;

@@ -81,7 +81,7 @@ async function exportAudio({binary, path, graph, sequence, sampleRate, bitDepth 
   checkCancelled();
   await helper.request({...graph, op:'load'});
   checkCancelled();
-  await helper.request({op:'play', events:exportEvents(sequence), position:0, end:(renderFrames + 1) / sampleRate});
+  await helper.request({op:'play', audioClips:sequence.audioClips, events:exportEvents(sequence), position:0, end:(renderFrames + 1) / sampleRate});
   for (let frame = 0; frame < renderFrames;) {
    checkCancelled();
    const tail = frame >= bodyFrames;

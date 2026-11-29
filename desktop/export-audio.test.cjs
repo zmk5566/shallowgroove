@@ -90,3 +90,24 @@ test('WASM routes post-pan sends through return effects and applies effect and b
  near(at(.01,0),.625);near(at(.01,1),0);
  near(at(.03,0),.5);near(at(.05,0),.2);near(at(.07,0),.1);
 });
+
+for(const backend of ['native','wasm'])test(backend+' exports trimmed stereo audio through track FX at the chosen sample rate',{
+ skip:backend==='native'&&!createNativeAudio({binary}).status().available
+},async t=>{
+ const args=await fixture(t);
+ if(backend==='wasm')args.createRenderer=(await import('./export-wasm.mjs')).createRenderer;
+ const pcm=Buffer.alloc(2400*4);
+ for(let i=1200;i<2400;i++){
+  pcm.writeInt16LE(16384,4*i);pcm.writeInt16LE(-8192,4*i+2);
+ }
+ const graph={audioAssets:{sample:{sampleRate:24000,channels:2,frames:2400,pcm:pcm.toString('base64')}},
+  racks:[{audioTrack:true,gain:.5,effects:[{id:'half',code:'process=*(0.5),*(0.5);'}]}]};
+ const sequence={events:[],end:.12,audioClips:[{track:0,assetId:'sample',time:.03,offset:.05,duration:.04}]};
+ await exportAudio({...args,graph,sequence});
+ const wav=await fs.readFile(args.path);
+ const read=(s,ch)=>wav.readIntLE(44+(Math.round(s*48000)*2+ch)*3,3)/8388608;
+ assert.equal(read(.02,0),0);
+ assert.ok(Math.abs(read(.05,0)-.125)<1e-6);
+ assert.ok(Math.abs(read(.05,1)+.0625)<1e-6);
+ assert.equal(read(.08,0),0);
+});

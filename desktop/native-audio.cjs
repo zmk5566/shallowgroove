@@ -97,7 +97,7 @@ function createNativeAudio({binary, directory, args = [], platform = process.pla
   if (!command || typeof command.op !== 'string' || command.op === 'quit') throw Error('Invalid native audio command');
   const id = ++nextId;
   const line = JSON.stringify({...command, id}) + '\n';
-  if (Buffer.byteLength(line) > 16 * 1024 * 1024) throw Error('Native audio command exceeds 16 MiB');
+  if (!(command.op==='load' && command.audioAssets) && Buffer.byteLength(line)>16*1024*1024) throw Error('Native control message exceeds 16 MiB');
   // Delayed UI polling can arrive after a stop or a helper crash.
   if (!session || session.stopping) {
    if (command.op === 'performanceAudio' && command.enabled === false) return {id, ok:true};

@@ -5,7 +5,7 @@ const {pathFor,placed,joinSources:join}=require('../src/model/music-sources.mjs'
 function split(text){
  const doc=JSON.parse(text);checkProjectVersion(doc);
  const {project,voices,chains,sends,buses}=doc.session;
- const {tracks,clips=[],scenes,...song}=project;
+ const {tracks,clips=[],scenes,audioAssets,...song}=project;
  const files=new Map(),json=(file,value)=>files.set(file,JSON.stringify(value,null,2)+'\n');
  const packed=doc.encoding==='asset-table';
  function device(p,group,id){
@@ -17,6 +17,9 @@ function split(text){
   const key=JSON.stringify([i<tracks.length?'track':'bus',tracks[i]?.id??i-tracks.length,effect.id]);
   json(pathFor('effects',key),device(effect,'effects',key));return key;
  }));
+ for(const [id,a] of Object.entries(audioAssets??{})){
+  json(pathFor('audio',id),{...a,pcm:doc.audioPcm?doc.audioPcm[a.pcm]:a.pcm});
+ }
  for(const clip of clips)json(pathFor('clips',clip.id),clip);
  for(const scene of scenes??[])json(pathFor('scenes',scene.id),scene);
  tracks.forEach((track,i)=>{
@@ -32,7 +35,7 @@ function split(text){
  });
  const {conversationProject,...editor}=doc.editor??{};
  json('music/project.json',{layout:1,format:doc.format,version:doc.version,savedWith:doc.savedWith,minAppVersion:doc.minAppVersion,name:doc.name,editor:doc.editor?editor:undefined,
-  song:{...song,global_events:packed?doc.midi[song.global_events]:song.global_events},tracks:tracks.map(t=>t.id),clips:project.clips?.map(c=>c.id),scenes:scenes?.map(s=>s.id),busChains:effectChains.slice(tracks.length),buses});
+  audioAssets:audioAssets?Object.keys(audioAssets):undefined,song:{...song,global_events:packed?doc.midi[song.global_events]:song.global_events},tracks:tracks.map(t=>t.id),clips:project.clips?.map(c=>c.id),scenes:scenes?.map(s=>s.id),busChains:effectChains.slice(tracks.length),buses});
  return files;
 }
 module.exports={split,join};

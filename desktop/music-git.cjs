@@ -2,7 +2,6 @@ const {execFile}=require('node:child_process');
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const {split,join}=require('./music-tree.cjs');
-const limit=100*1024*1024;
 const oid=/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const {sourcePath:safeFile}=require('../src/model/music-sources.mjs');
 function remoteURL(value){
@@ -10,9 +9,10 @@ function remoteURL(value){
  if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash)throw Error('Use an HTTPS Git URL without credentials');
  return u.href;
 }
-function git(cwd,args,input){
+// Regular Git commands return metadata. Blob reads use the sizes from ls-tree.
+function git(cwd,args,input,maxBuffer=100*1024*1024){
  return new Promise((resolve,reject)=>{
-  const child=execFile('git',['-c','core.hooksPath='+require('node:os').devNull,'-c','protocol.allow=never','-c','protocol.https.allow=always','-c','core.autocrlf=false','-c','core.fsmonitor=false','-c','commit.gpgSign=false','-c','user.name=ShallowGroove','-c','user.email=studio@localhost',...args],{cwd,maxBuffer:limit,timeout:120000,encoding:'buffer',env:{...process.env,GIT_TERMINAL_PROMPT:'0'}},(e,out,err)=>e?reject(Error(e.code==='ENOENT'?'Install Git to use project version control':err.toString().trim()||e.message)):resolve(out));
+  const child=execFile('git',['-c','core.hooksPath='+require('node:os').devNull,'-c','protocol.allow=never','-c','protocol.https.allow=always','-c','core.autocrlf=false','-c','core.fsmonitor=false','-c','commit.gpgSign=false','-c','user.name=ShallowGroove','-c','user.email=studio@localhost',...args],{cwd,maxBuffer,timeout:120000,encoding:'buffer',env:{...process.env,GIT_TERMINAL_PROMPT:'0'}},(e,out,err)=>e?reject(Error(e.code==='ENOENT'?'Install Git to use project version control':err.toString().trim()||e.message)):resolve(out));
   child.stdin.on('error',()=>{});child.stdin.end(input);
  });
 }
@@ -24,8 +24,8 @@ async function readTree(dir,commit){
   if(!match||!safeFile.test(match[3]))throw Error('Unsupported files in music repository');
   return {id:match[1],size:Number(match[2]),path:match[3]};
  });
- if(!entries.length||entries.length>30000||entries.reduce((n,e)=>n+e.size,0)>limit)throw Error('Invalid repository size');
- const data=await git(dir,['cat-file','--batch'],entries.map(e=>e.id).join('\n')+'\n'),files=new Map();let offset=0;
+ if(!entries.length||entries.length>30000)throw Error('Invalid repository size');
+ const data=await git(dir,['cat-file','--batch'],entries.map(e=>e.id).join('\n')+'\n',entries.reduce((size,e)=>size+e.size+128,0)),files=new Map();let offset=0;
  for(const e of entries){const start=data.indexOf(10,offset)+1;files.set(e.path,data.toString('utf8',start,start+e.size));offset=start+e.size+1;}
  return files;
 }

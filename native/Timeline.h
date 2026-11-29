@@ -1,5 +1,6 @@
 #pragma once
 #include "RackJson.h"
+#include "ArrangementAudio.h"
 #include "SessionSlots.h"
 #include "Metronome.h"
 #include "PerformanceAudio.h"
@@ -25,6 +26,7 @@ struct Track {
  std::vector<ParameterChange> controls;
  std::set<std::uint32_t> overrides;
  std::array<float,2> sends{},sendBase{};
+ std::vector<AudioRegion> audio;
  Slot slot;size_t noteBudget=6160;bool emptyReturn=false;
 };
 struct Timeline {
@@ -194,7 +196,11 @@ struct Timeline {
   for(auto& channel:sum)std::fill_n(channel.data(),n,0.f);
   for(auto& t:tracks){
    if(offline)t.core->prepareOfflineBlock();
-   t.core->render(left.data(),right.data(),n,t.notes,t.controls);
+   if(!t.audio.empty() && playing && !metronome.counting() && !performance && !t.slot.engaged){
+    Stereo input{};
+    for(const auto& clip:t.audio)clip.mix(input[0].data(),input[1].data(),n,frame,rate);
+    t.core->render(left.data(),right.data(),n,{},t.controls,input[0].data(),input[1].data());
+   }else t.core->render(left.data(),right.data(),n,t.notes,t.controls);
    size_t next=0;
    for(int i=0;i<n;++i){
     while(next<t.controls.size()&&t.controls[next].offset<=i){

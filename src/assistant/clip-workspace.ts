@@ -1,4 +1,5 @@
 import {applyClip,clipEditorProject,renameClip,replaceClipEvents} from '../model/clips.ts';
+import {audioClipEndTick} from '../model/audio-clips.ts';
 import {barRange,musicalPosition} from '../model/meter.ts';
 import {editNotes,inspectNotes,noteEditBar,transposeNotes} from '../model/notes.ts';
 import {transformNotes} from '../model/note-transforms.ts';
@@ -11,6 +12,7 @@ export function workspaceInventory(project:Project){
  return {
   clips:[...clips.values()].map(c=>({clipId:c.id,name:c.name,lengthTicks:c.length,parentClipId:c.source?.id??null})),
   scenes:sceneRows(project),
+  audioClips:project.tracks.flatMap(t=>(t.audioClips??[]).map(c=>({...c,trackId:t.id,endTick:audioClipEndTick(project,c)}))),
   arrangement:project.tracks.map(t=>({trackId:t.id,references:(t.clipRefs??[]).map(r=>({
    refId:r.id,clipId:r.clipId,startTick:r.start,endTick:r.start+clips.get(r.clipId)!.length,startPosition:musicalPosition(project,r.start)
   }))}))
@@ -19,7 +21,7 @@ export function workspaceInventory(project:Project){
 
 export function clipCommand(project:Project,index:number,command:MusicCommand){
  const track=project.tracks[index];
- if(!track)throw Error('Select a MIDI track');
+ if(!track||track.kind==='audio')throw Error('Select a MIDI track');
  if(command.action==='create_clip'){
   const created=createSlotClip(project,command.sceneId,track.id,command.lengthBars!);
   const next=renameClip(created.project,created.clip.id,command.name??'');

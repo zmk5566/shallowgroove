@@ -1,12 +1,10 @@
 import {strFromU8,strToU8,zipSync,unzipSync} from 'fflate';
 import {sourcePath,joinSources} from './music-sources.mjs';
-import {parseFile} from './session.ts';
+import {parseProjectObject} from './session.ts';
 import type {Project} from './project';
-export const PROJECT_LIMIT=100*1024*1024;
 export type EditorState={performanceVisual?:{zoom?:number;mode:'graph'|'stack';selectedNode:string|null;x:number;y:number};workspaceView?:'arrangement'|'session'|'performance';conversationProject?:string;exampleId:string|null;soundSet:'basic'|'period';codeDrafts:Record<string,string>;effectDrafts?:Record<string,string>};
 export function readDocument(text:string){
- if(new TextEncoder().encode(text).length>PROJECT_LIMIT)throw Error('Project exceeds 100 MB');
- const parsed=parseFile(text),raw=JSON.parse(text);
+ const raw=JSON.parse(text),parsed=parseProjectObject(raw);
  if(raw.editor!=null&&(typeof raw.editor!=='object'||Array.isArray(raw.editor)))throw Error('Invalid editor metadata');
  const editor:EditorState={exampleId:null,soundSet:'basic',codeDrafts:{},...raw.editor};
  if(editor.performanceVisual!==undefined){
@@ -28,13 +26,12 @@ export function documentFingerprint(text:string){const {session,editor}=readDocu
 export function namedDocument(text:string,name:string){const raw=JSON.parse(text);const result=JSON.stringify({...raw,name});readDocument(result);return result;}
 export function zipDocument(text:string){readDocument(text);return zipSync({'project.json':strToU8(text)},{level:6});}
 export function unzipDocument(bytes:Uint8Array){
- if(bytes.length>PROJECT_LIMIT)throw Error('Archive exceeds 100 MB');
- let total=0,count=0;const names=new Set<string>();
+ let count=0;const names=new Set<string>();
  const files=unzipSync(bytes,{filter:file=>{
   const name=file.name.replace(/^(?:[^/]+\/)?(?=music\/)/,'');
   if(!sourcePath.test(name)&&!/^(?:[^/]+\/)?project\.json$/.test(file.name))return false;
   if(names.has(file.name))throw Error('Duplicate project archive entry');names.add(file.name);
-  total+=file.originalSize;if(++count>30000||total>PROJECT_LIMIT)throw Error('Project exceeds archive limits');
+  if(++count>30000)throw Error('Project exceeds archive limits');
   return true;
  }});
  const entries=Object.entries(files),sourceRoots=entries.filter(([name])=>/^(?:[^/]+\/)?music\/project\.json$/.test(name));

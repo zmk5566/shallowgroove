@@ -12,7 +12,7 @@ export function performanceDevices(engine:AudioEngine){
  return channels.flatMap(channel=>{
   const track=typeof channel==='number'?project.tracks[channel]:null;
   const trackId=track?.id??String(channel),prefix=track?.name??trackId;
-  const voice=typeof channel==='number'?engine.voices[channel]:undefined;
+  const voice=typeof channel==='number'&&track?.kind!=='audio'?engine.voices[channel]:undefined;
   const devices=[
    ...(voice?[{id:'instrument',name:voice.libraryRef?.name??declaredPatchName(voice.code)??'Instrument',controls:engine.describe(voice.node),values:voice.values,wetOnly:false}]:[]),
    ...engine.effects!.chain(channel).effects.map(fx=>({...fx,name:fx.libraryRef?.name??declaredPatchName(fx.code)??fx.kind}))

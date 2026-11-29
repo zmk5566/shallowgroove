@@ -1,3 +1,4 @@
+import {audioPlacements,arrangementDuration} from './arrangement-audio.ts';
 import {NativePerformanceInput} from './performance-input.ts';
 import {systemOutput,type NativeOutput,type OutputOptions} from './native-output.ts';
 import {NativeMeters} from './native-inspect.ts';
@@ -47,14 +48,14 @@ function mixerValue(engine:AudioEngine,channel:ChannelTarget,address:string,valu
   return bus.muted?0:value;
  }
  const voice=engine.voices[channel],track=engine.project!.tracks[channel];
- if(address==='gain')return track.mute||(engine.project!.tracks.some(t=>t.solo)&&!track.solo)?0:.2*voice.trim*value;
- if(address==='pan')return Math.max(-1,Math.min(1,value+voice.basePan));
+ if(address==='gain')return track.mute||(engine.project!.tracks.some(t=>t.solo)&&!track.solo)?0:(track.kind==='audio'?1:.2*voice.trim)*value;
+ if(address==='pan')return Math.max(-1,Math.min(1,value+(track.kind==='audio'?0:voice.basePan)));
  return value;
 }
 export function nativePreset(engine:AudioEngine,index=0,devices=engine.effects?.tracks[index]?.effects){
  const voice=engine.voices[index],track=engine.project?.tracks[index],chain=engine.effects?.tracks[index];
  if(!track||!voice||!chain||!devices)throw unsupported('Track unavailable');
- return {instrument:voice.code,values:{...voice.values},effects:projectEffects(engine,devices),
+ return {...(track.kind==='audio'?{audioTrack:true}:{}),instrument:voice.code,values:{...voice.values},effects:projectEffects(engine,devices),
   gain:mixerValue(engine,index,'gain',track.gain),pan:mixerValue(engine,index,'pan',track.pan),sends:{...chain.amounts}};
 }
 export function nativeBus(engine:AudioEngine,id:typeof busNames[number],devices?:EffectDevice[]){
@@ -63,7 +64,7 @@ export function nativeBus(engine:AudioEngine,id:typeof busNames[number],devices?
 }
 export function nativeGraph(engine:AudioEngine,p=engine.project){
  if(!p||!p.tracks.length||engine.voices.length!==p.tracks.length||!engine.effects?.master)throw unsupported('Track rack is not ready');
- return {racks:p.tracks.map((_,i)=>nativePreset(engine,i)),buses:Object.fromEntries(busNames.map(b=>[b,nativeBus(engine,b)]))};
+ return {...(p.audioAssets?{audioAssets:p.audioAssets}:{}),racks:p.tracks.map((_,i)=>nativePreset(engine,i)),buses:Object.fromEntries(busNames.map(b=>[b,nativeBus(engine,b)]))};
 }
 export function nativeRackFile(engine:AudioEngine,index=0) {
  const {sends,...preset}=nativePreset(engine,index),voice=engine.voices[index];
@@ -86,7 +87,7 @@ export function nativeSequence(engine:AudioEngine) {
  function timeAt(tick:number){const p=at(tick,'tick');return p.seconds+tempoSeconds(p,tick-p.tick,ppqn);}
  function tickAt(time:number){const p=at(time,'seconds');return p.tick+tempoTicks(p,time-p.seconds,ppqn);}
  const events:SequenceEvent[]=timeline(project).filter(e=>[8,9,11,14].includes((e.status??0)>>4)).map(e=>({time:e.seconds,track:e.trackIndex,status:e.status!,data1:e.data[0],data2:e.data[1]}));
- const end=timeAt(project.timing.end_tick);
+ const end=arrangementDuration(project);
  function push(track:ChannelTarget,time:number,parameter:Parameter){
   if(events.length>=150000)throw unsupported('自动化序列过长 / Automation exceeds the preview capacity.');
   events.push({track,time,...parameter});
@@ -120,7 +121,8 @@ export function nativeSequence(engine:AudioEngine) {
   }
  }
  events.sort((a,b)=>a.time-b.time);
- return {events,end};
+ const clips=audioPlacements(project);
+ return {events,end,...(clips.length?{audioClips:clips}:{})};
 }
 
 export class NativePreview {
