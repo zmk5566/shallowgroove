@@ -243,6 +243,28 @@
     "zh-CN": "福瑞角色专属：Q弹共振玩具合成器切分律动（中低频微右）。",
     "en": "Furry character voice: bouncy resonant toy-synth pluck."
    }
+  },
+  {
+   "track_id": "ap-drukqs",
+   "title": {
+    "zh-CN": "Aphex 碎鼓引擎",
+    "en": "Drukqs Break Kit"
+   },
+   "summary": {
+    "zh-CN": "总工程 114-125 & 130-137 小节 Aphex Twin (Drukqs) 逐击变调军鼓冲刺与力度斜坡碎鼓。",
+    "en": "Aphex Twin Drukqs-style pitch-retriggered snare rushes and velocity ramps."
+   }
+  },
+  {
+   "track_id": "ap-idm-perc",
+   "title": {
+    "zh-CN": "IDM 立体声微打击",
+    "en": "IDM Micro Perc"
+   },
+   "summary": {
+    "zh-CN": "Tracker 风格左右声像电路弯折与木/金属微颗粒，与主碎鼓交错对话。",
+    "en": "Tracker ping-pong stereo circuit-bent micro-percussion."
+   }
   }
  ]
 }

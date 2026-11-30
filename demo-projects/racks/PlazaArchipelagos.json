@@ -205,6 +205,39 @@
     }
    }
   ],
+  "13": [
+   {
+    "id": "ap-drukqs-eq",
+    "kind": "eq",
+    "values": {
+     "Low Cut": 135,
+     "Mid Frequency": 380,
+     "Mid": -1.8,
+     "High": 2.0
+    }
+   },
+   {
+    "id": "ap-drukqs-comp",
+    "kind": "compressor",
+    "values": {
+     "Threshold": -16,
+     "Ratio": 3.5,
+     "Attack": 3,
+     "Release": 55,
+     "Makeup": 1.5
+    }
+   }
+  ],
+  "14": [
+   {
+    "id": "ap-idm-eq",
+    "kind": "eq",
+    "values": {
+     "Low Cut": 340,
+     "High": 2.2
+    }
+   }
+  ],
   "delay": [
    {
     "id": "return-delay",
@@ -231,13 +264,24 @@
   ],
   "master": [
    {
+    "id": "master-eq",
+    "kind": "eq",
+    "values": {
+     "Low Cut": 28,
+     "Mid Frequency": 320,
+     "Mid": -1.2,
+     "High": 1.4
+    }
+   },
+   {
     "id": "master-comp",
     "kind": "compressor",
     "values": {
-     "Threshold": -12,
-     "Ratio": 2.0,
-     "Attack": 20,
-     "Release": 150
+     "Threshold": -14,
+     "Ratio": 2.4,
+     "Attack": 18,
+     "Release": 110,
+     "Makeup": 1.5
     }
    }
   ]
@@ -294,6 +338,14 @@
   {
    "delay": 0.06,
    "reverb": 0.1
+  },
+  {
+   "delay": 0.04,
+   "reverb": 0.05
+  },
+  {
+   "delay": 0.12,
+   "reverb": 0.08
   }
  ],
  "buses": {

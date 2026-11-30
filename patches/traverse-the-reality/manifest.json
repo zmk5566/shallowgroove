@@ -1181,6 +1181,86 @@
         }
       ],
       "source_sha256": "b3b1df9a1df6ebc73aac0717e1d329aba5b181a85ba3663c89ce4da8da52a207"
+    },
+    {
+      "id": "ap-drukqs-break",
+      "track_id": "ap-drukqs",
+      "midi_channel": 14,
+      "file": "ap-drukqs-break.dsp",
+      "name": {
+        "zh-CN": "Aphex 碎鼓引擎",
+        "en": "Drukqs Break Kit"
+      },
+      "description": {
+        "zh-CN": "Aphex Twin (Drukqs) 逐击变调军鼓冲刺与力度联动碎鼓。",
+        "en": "Aphex Twin Drukqs-style pitch-retriggered snare rush and break kit."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "antiphony-v9-drukqs"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "crisp",
+          "faust_label": "Crisp",
+          "name": {
+            "zh-CN": "Crisp",
+            "en": "Crisp"
+          },
+          "description": {
+            "zh-CN": "Crisp控制",
+            "en": "Crisp"
+          },
+          "default": 0.72,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "9ef3ef92c2debc9b07ca7721cf58cbde5dc64235d30b744afbcda49ebb1e871f"
+    },
+    {
+      "id": "ap-idm-subperc",
+      "track_id": "ap-idm-perc",
+      "midi_channel": 15,
+      "file": "ap-idm-subperc.dsp",
+      "name": {
+        "zh-CN": "IDM 立体声微打击",
+        "en": "IDM Micro Perc"
+      },
+      "description": {
+        "zh-CN": "Tracker 风格硬左右声像电路弯折与木/金属微颗粒打击乐。",
+        "en": "Tracker ping-pong stereo circuit-bent wood/metal micro-percussion."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "antiphony-v9-drukqs"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "bite",
+          "faust_label": "Bite",
+          "name": {
+            "zh-CN": "Bite",
+            "en": "Bite"
+          },
+          "description": {
+            "zh-CN": "Bite控制",
+            "en": "Bite"
+          },
+          "default": 0.65,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "de8acfcf1799743046a7ce31630fa62541434e2af11c75709b02846bea36fa84"
     }
   ]
 }

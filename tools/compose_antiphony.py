@@ -317,7 +317,7 @@ def build() -> None:
 
     sine, fm, echo, kit, sub, tape = Midi(1), Midi(2), Midi(3), Midi(10), Midi(4), Midi(5)
     drums, acid, plug, strings = Midi(11), Midi(7), Midi(8), Midi(9)
-    kawaii, furry = Midi(12), Midi(13)
+    kawaii, furry, drukqs, idm = Midi(12), Midi(13), Midi(14), Midi(15)
     clips: list[dict] = []
 
     def call(pid: str, t: float, cid: str | None = None) -> dict:
@@ -725,41 +725,109 @@ def build() -> None:
         "duration": assets["rev_inhale"]["frames"] / ASSET_SR,
     })
 
-    # --- 6B · LAYERED POLYPHONIC BUILD (层层叠加 · 严格频段/声像分层，Bars 75-90) ---
+    # --- Helper: Aphex Twin (Drukqs / PlayerPro) Tracker Drill-'n'-Bass Generator ---
+    def add_drukqs_bar(bar: int, intensity: int = 1, rush_end: bool = False, wind_down: bool = False) -> None:
+        """Authentic Drukqs drum programming: per-hit pitch retriggering, velocity ramps,
+        32nd/64th snare rushes, micro-timing ghost drift, and ping-pong IDM micro-perc."""
+        b0 = tk(bar)
+        rel = bar - 83
+
+        if wind_down:
+            # Master Bar 137 (P2 Bar 106): decelerating Drukqs cadence (64th -> 32nd -> 16th -> clean stop!)
+            drukqs.note_t(b0, 36, 36, 114)
+            drukqs.note_t(b0 + 4 * S16, 32, 38, 102)
+            t_cur = float(b0 + 6 * S16)
+            step = float(S64)
+            for k in range(8):
+                p = 74 - k * 3
+                v = max(42, 118 - k * 10)
+                drukqs.note_t(int(round(t_cur)), 22, p, v)
+                if k % 2 == 0:
+                    idm.note_t(int(round(t_cur)), 18, 60 + k * 2, max(40, 92 - k * 7))
+                t_cur += step
+                step *= 1.24
+            return
+
+        # Tight dry IDM kick pattern (syncopated 3/4 breakbeat)
+        kicks = [0, 5, 9] if rel % 2 == 0 else [0, 3, 7, 10]
+        for st in kicks:
+            drukqs.note_t(b0 + st * S16, 32, 36, 108 if st == 0 else (84 if intensity >= 2 else 74))
+
+        # Snapping rim/snare + micro-timing ghost drift (+7/-5 ticks on off-beat ghosts)
+        drukqs.note_t(b0 + 4 * S16, 28, 38, 98)
+        drukqs.note_t(b0 + 8 * S16 + 6, 24, 39, 86)
+        if intensity >= 2:
+            drukqs.note_t(b0 + 2 * S16 - 5, 22, 40, 56)
+            drukqs.note_t(b0 + 11 * S16 + 7, 22, 38, 68)
+
+        # Pitched micro-hats with velocity sculpting (no two consecutive hits identical!)
+        hat_pitches = [42, 44, 43, 46, 42, 45, 44, 47, 42, 46, 43, 45]
+        for st in range(12):
+            if intensity == 1 and st % 2 == 1 and st not in (5, 11):
+                continue
+            v = 86 if st % 4 == 0 else (44 + (st * 7) % 36)
+            drift = 0 if st % 4 == 0 else ((st % 3) - 1) * 6
+            drukqs.note_t(b0 + st * S16 + drift, 18, hat_pitches[(st + rel) % 12], v)
+
+        # Tracker "Second Drummer": ping-pong stereo circuit-bent wood/metal micro-perc!
+        idm_steps = [1, 3, 6, 8, 10, 11] if intensity >= 2 else [2, 5, 9, 11]
+        for idx, st in enumerate(idm_steps):
+            p = 54 + ((st * 5 + rel * 3) % 24)
+            v = 54 + ((idx * 17 + rel * 11) % 44)
+            idm.note_t(b0 + st * S16 + ((idx % 2) * 5), 16, p, v)
+
+        # Pitch-retriggered 32nd / 64th Snare Rush with steep velocity ramp!
+        if rush_end:
+            n_hits = 10 if intensity >= 2 else 6
+            t_cur = float(b0 + (7 if intensity >= 2 else 9) * S16)
+            step = float(S32)
+            for k in range(n_hits):
+                p = 50 + ((k * 3 + rel * 2) % 26)
+                v = int(38 + (k / max(1, n_hits - 1)) * 84)
+                drukqs.note_t(int(round(t_cur)), 16, p, v)
+                if k % 2 == 1:
+                    idm.note_t(int(round(t_cur)), 14, 64 + k * 2, min(110, v))
+                t_cur += step
+                step = max(float(S64), step * 0.86)
+        elif intensity >= 2 and rel % 2 == 1:
+            # Mid-bar 4-hit micro-stutter (classic Vordhosbn glitch flick!)
+            for k in range(4):
+                drukqs.note_t(b0 + 6 * S16 + k * S64, 14, 56 + k * 4, 52 + k * 16)
+
+    # --- 6B · LAYERED POLYPHONIC BUILD + DRUKQS CHARGE (Bars 75-90 = Master 106-121) ---
     for bar in range(75, 91):
         b0 = tk(bar)
         sub_note, str_voicing, furry_chord = plaza_harm(bar)
 
-        # Layer 1 (Bars 75-90): TAISHAN Sub + Ikeda Waltz Kit + FURRY Bounce (Low / Mid-Low)
-        sub.note_t(b0, BAR * 0.78, sub_note, 48)
-        kit.note_t(b0, 50, 36, 86)
-        kit.note_t(b0 + 4 * S16, 28, 42, 56)
-        kit.note_t(b0 + 8 * S16, 28, 44, 52)
-        if bar % 2 == 0:
-            kit.note_t(b0 + 10 * S16, 24, 46, 54)
+        # Layer 1 (Bars 75-90): TAISHAN punchy short Sub (leaves headroom for Drukqs kicks!) + Kit + FURRY
+        sub.note_t(b0, BAR * 0.62, sub_note, 46)
+        kit.note_t(b0, 45, 36, 82)
+        kit.note_t(b0 + 4 * S16, 26, 42, 54)
+        kit.note_t(b0 + 8 * S16, 26, 44, 50)
         for st, ci, vel in [(2, 1, 86), (5, 2, 92), (8, 3, 88), (11, 1, 78)]:
             furry.note_t(b0 + st * S16, S16 * 2 - 20, furry_chord[ci] + 12, vel)
 
-        # Layer 2 (Bars 79-90): QIPAO Airy High Strings + REAL HULUSI (Midrange Soul)
+        # Layer 2 (Bars 79-90): QIPAO Airy High Strings + REAL HULUSI
         if bar >= 79 and bar % 2 == 1:
             for idx, x in enumerate(str_voicing):
-                strings.note_t(b0 + idx * 14, BAR * 1.9, nm(x), 52 + idx * 4)
+                strings.note_t(b0 + idx * 14, BAR * 1.8, nm(x), 52 + idx * 4)
 
-        # Layer 3 (Bars 83-90): CYBER Acid Left (-0.55) + ACG KAWAII Right (+0.55)!
+        # Layer 3 (Bars 83-90 = Master 114-121): APHEX TWIN DRUKQS BREAKS ENTER FULL TILT!
         if bar >= 83:
-            for st, semi, vel in [(0, 12, 88), (3, 19, 82), (6, 16, 86), (9, 24, 90)]:
+            for st, semi, vel in [(0, 12, 86), (3, 19, 80), (6, 16, 84), (9, 24, 88)]:
                 acid.note_t(b0 + st * S16, S16 * 2 - 24, sub_note + semi, vel)
             base_idx = (bar - 83) % 4
             k_pat = [B_MAJ_PENT[(base_idx + k) % len(B_MAJ_PENT)] for k in (0, 2, 4, 3, 5, 4)]
             for k, p in enumerate(k_pat):
                 kawaii.note_t(b0 + k * 2 * S16, S16 * 2 - 14, p, 82 + (k % 2) * 10)
+            # Master Bars 114-117 (83-86): intensity 1; Master Bars 118-121 (87-90): intensity 2!
+            add_drukqs_bar(bar, intensity=(1 if bar < 87 else 2), rush_end=(bar in (84, 86, 88, 90)))
 
-        # Layer 4 (Bars 87-90): Uplifting Drum Machine Groove + Bar 90 Fill into Tutti!
+        # Layer 4 (Bars 87-90 = Master 118-121): Foundation Drum Machine locks under Drukqs!
         if bar >= 87:
-            drums.note_t(b0, 50, 36, 102)
+            drums.note_t(b0, 48, 36, 102)
             drums.note_t(b0 + 4 * S16, 36, 38, 86)
             drums.note_t(b0 + 8 * S16, 32, 39, 82)
-            drums.note_t(b0 + 6 * S16, 22, 42, 58)
             if bar == 90:
                 for k in range(6):
                     drums.note_t(b0 + 6 * S16 + k * S16, S16 - 10, 50 + k * 2, 74 + k * 8)
@@ -775,50 +843,95 @@ def build() -> None:
         "duration": assets["rev_inhale"]["frames"] / ASSET_SR,
     })
 
-    # --- 6C · GRAND PLAZA TUTTI MUSICKING FINALE (全员广场大合奏，Bars 91-106) ---
+    # --- 6C · GRAND PLAZA TUTTI: CHARGE (122-125) -> DROPOUT (126-128) -> FILL (129) -> RETURN (130-137) ---
     for bar in range(91, 107):
         b0 = tk(bar)
         sub_note, str_voicing, furry_chord = plaza_harm(bar)
-        is_stop = (bar == 98)
 
-        sub.note_t(b0, BAR * (0.65 if is_stop else 0.90), sub_note, 58)
-        drums.note_t(b0, 55, 36, 110)
-        kit.note_t(b0, 50, 36, 88)
-        drums.note_t(b0 + 4 * S16, 40, 38, 94)
-        kit.note_t(b0 + 4 * S16, 28, 42, 62)
-        if not is_stop:
+        # Master Bars 126-128 (P2 Bars 95-97): COMPLETE DRUM DROPOUT (weightless suspension!)
+        is_dropout = (95 <= bar <= 97)
+        # Master Bar 129 (P2 Bar 98): EPIC APHEX FILL -> Explosive Return at Master Bar 130 (P2 Bar 99)!
+        is_fill = (bar == 98)
+
+        if is_dropout:
+            # Zero drums / zero kit / zero drukqs / zero idm! Pure suspended musical halo!
+            sub.note_t(b0, BAR * 0.70, sub_note, 32)
+            for st, ci, vel in [(2, 1, 68), (8, 3, 66)]:
+                furry.note_t(b0 + st * S16, S16 * 2 - 18, furry_chord[ci] + 12, vel)
+            base_idx = (bar - 91) % 4
+            for st, ki in [(0, 0), (4, 4), (8, 5)]:
+                kawaii.note_t(b0 + st * S16, S16 * 2 - 12, B_MAJ_PENT[(base_idx + ki) % len(B_MAJ_PENT)], 84)
+            if bar in (95, 97):
+                for idx, x in enumerate(str_voicing):
+                    strings.note_t(b0 + idx * 14, BAR * 1.9, nm(x), 56 + idx * 4)
+            continue
+
+        if is_fill:
+            # Master Bar 129 (P2 Bar 98): Beat 1 clean breath -> Beat 2-3 accelerating pitch-climbing snare rush!
+            for idx, x in enumerate(str_voicing):
+                strings.note_t(b0 + idx * 14, BAR * 0.85, nm(x), 48)
+            t_cur = float(tk(98, 2))
+            step = float(S32)
+            for k in range(12):
+                p = 50 + k * 2
+                v = int(38 + (k / 11.0) * 88)
+                drukqs.note_t(int(round(t_cur)), 16, p, v)
+                drums.note_t(int(round(t_cur)), 18, 50 + k, min(115, v))
+                if k % 2 == 0:
+                    idm.note_t(int(round(t_cur)), 14, 62 + k * 2, min(112, v))
+                t_cur += step
+                step = max(float(S64), step * 0.84)
+            clips.append({
+                "id": "fill-129-inhale",
+                "name": "Hulusi Reverse Inhale (Bar 129 Fill -> 130 Return)",
+                "startTick": tk(98, 1, 2),
+                "assetId": "rev_inhale",
+                "offset": 0.30,
+                "duration": min(0.95, assets["rev_inhale"]["frames"] / ASSET_SR - 0.30),
+            })
+            continue
+
+        # Active Tutti Bars: Master 122-125 (91-94) & Master 130-137 (99-106)!
+        is_wind_down = (bar == 106)  # Master Bar 137: decelerating drum wind-down into clean Bar 138 cutoff!
+        sub.note_t(b0, BAR * (0.55 if is_wind_down else 0.65), sub_note, 54)
+        if bar == 99:
+            # Master Bar 130 beat 1: Cinematic Boom + massive explosive return!
+            drums.note_t(b0, 160, 35, 118)
+        drums.note_t(b0, 50, 36, 110)
+        kit.note_t(b0, 45, 36, 84)
+        drums.note_t(b0 + 4 * S16, 38, 38, 94)
+        kit.note_t(b0 + 4 * S16, 26, 42, 60)
+        if not is_wind_down:
             drums.note_t(b0 + 8 * S16, 34, 39, 88)
-            kit.note_t(b0 + 8 * S16, 28, 44, 58)
-            drums.note_t(b0 + 10 * S16, 22, 46, 62)
-            if bar in (94, 102, 106):
-                for k in range(4):
-                    drums.note_t(b0 + 8 * S16 + k * S16, S16 - 10, 50 + k * 2, 78 + k * 8)
+            kit.note_t(b0 + 8 * S16, 26, 44, 56)
+            drums.note_t(b0 + 10 * S16, 22, 46, 60)
 
-        for st, ci, vel in [(2, 1, 90), (5, 2, 96), (8, 3, 92)]:
-            if is_stop and st >= 8:
+        # Full Drukqs + IDM Micro-Perc layers!
+        add_drukqs_bar(bar, intensity=2, rush_end=(bar in (92, 94, 100, 102, 104)), wind_down=is_wind_down)
+
+        for st, ci, vel in [(2, 1, 88), (5, 2, 94), (8, 3, 90)]:
+            if is_wind_down and st >= 8:
                 continue
             furry.note_t(b0 + st * S16, S16 * 2 - 18, furry_chord[ci] + 12, vel)
 
-        for st, semi, vel in [(0, 12, 90), (3, 19, 84), (6, 16, 88), (9, 24, 92)]:
-            if is_stop and st >= 8:
+        for st, semi, vel in [(0, 12, 88), (3, 19, 82), (6, 16, 86), (9, 24, 90)]:
+            if is_wind_down and st >= 8:
                 continue
             acid.note_t(b0 + st * S16, S16 * 2 - 22, sub_note + semi, vel)
 
         base_idx = (bar - 91) % 4
-        k_steps = [(0, 0), (2, 2), (4, 4), (6, 3), (8, 5), (10, 4)]
-        for st, ki in k_steps:
-            if is_stop and st >= 8:
+        for st, ki in [(0, 0), (2, 2), (4, 4), (6, 3), (8, 5), (10, 4)]:
+            if is_wind_down and st >= 8:
                 continue
-            p = B_MAJ_PENT[(base_idx + ki) % len(B_MAJ_PENT)]
-            kawaii.note_t(b0 + st * S16, S16 * 2 - 12, p, 88 + (st % 4) * 3)
+            kawaii.note_t(b0 + st * S16, S16 * 2 - 12, B_MAJ_PENT[(base_idx + ki) % len(B_MAJ_PENT)], 86 + (st % 4) * 3)
 
         if bar % 2 == 1:
             for idx, x in enumerate(str_voicing):
-                strings.note_t(b0 + idx * 14, BAR * 1.9, nm(x), 58 + idx * 4)
+                strings.note_t(b0 + idx * 14, BAR * 1.85, nm(x), 56 + idx * 4)
 
     call_tick("ph30", tk(91), cid="tutti-hulusi-ph30")
-    call_tick("ph36", tk(95), cid="tutti-hulusi-ph36")
-    call_tick("ph12", tk(99), cid="tutti-hulusi-ph12")
+    call_tick("ph36", tk(95), cid="tutti-hulusi-ph36")  # Soars cleanly over Master 126-128 drum dropout!
+    call_tick("ph12", tk(99), cid="tutti-hulusi-ph12")  # Master 130 explosive return!
     play_line("ph12", 99, minor=False, max_bars=3, vel=0.76)
     call_tick("ph24", tk(103), cid="tutti-hulusi-ph24")
 
@@ -861,7 +974,8 @@ def build() -> None:
               (54, bpm_n(122)), (106.5, bpm_n(122)), (108, bpm_n(110)), (114, bpm_n(110))], 0.01),
         lane("drums-reverb-boom", "ap-drums", "mixer", "send.reverb", "Send Reverb", 0, 1,
              [(1, 0.05), (32.8, 0.05), (33.0, 0.58), (35.5, 0.50), (36.8, 0.06),
-              (89.5, 0.06), (90.0, 0.42), (91.0, 0.12), (114, 0.08)]),
+              (89.5, 0.06), (90.0, 0.36), (91.0, 0.08),
+              (97.8, 0.06), (98.3, 0.48), (98.95, 0.42), (99.0, 0.04), (114, 0.04)]),
         lane("acid-cutoff", "ap-acid", "instrument", "/Acid_Line/Cutoff", "Cutoff", 80, 4000,
              [(1, 0.12), (39, 0.16), (45, 0.44), (51, 0.62), (53, 0.10),
               (59, 0.48), (62, 0.68), (71, 0.54), (83, 0.36), (91, 0.52), (106, 0.44)]),
@@ -996,6 +1110,9 @@ def build() -> None:
         {"id": "ap-strings", "name": "旗袍水墨弦乐 · Airy Strings", "midi_channel": 9, "gain": 0.90, "pan": 0.0, "events": strings.build()},
         {"id": "ap-kawaii", "name": "卡哇伊八音盒晶片 · ACG Kawaii", "midi_channel": 12, "gain": 1.28, "pan": 0.52, "events": kawaii.build()},
         {"id": "ap-furry", "name": "福瑞弹跳拨弦 · Furry Bounce", "midi_channel": 13, "gain": 1.32, "pan": 0.28, "events": furry.build()},
+        {"id": "ap-drukqs", "name": "Aphex 碎鼓引擎 · Drukqs Break", "midi_channel": 14, "gain": 1.36, "pan": 0.0, "events": drukqs.build(),
+         "annotation": {"rhythm_map": {"36": "IDM Tight Kick", "38": "Dry Break Snare", "39": "Rim Snap", "42": "Micro Hat", "50": "Pitch-Retriggered Snare Rush (50-76)"}}},
+        {"id": "ap-idm-perc", "name": "IDM 立体声微打击 · Tracker Perc", "midi_channel": 15, "gain": 1.24, "pan": 0.0, "events": idm.build()},
     ]
     for tr in tracks:
         tr.update({"mute": False, "solo": False})
@@ -1034,9 +1151,15 @@ def build() -> None:
                    {"id": "ap-strings-verb", "kind": "reverb", "values": {"Room": 0.84, "Damping": 0.42, "Pre-delay": 24, "Mix": 0.34}}],
             "11": [{"id": "ap-kawaii-eq", "kind": "eq", "values": {"Low Cut": 480, "High": 2.2}}],
             "12": [{"id": "ap-furry-eq", "kind": "eq", "values": {"Low Cut": 160, "Mid Frequency": 620, "Mid": 1.2, "High": -1.0}}],
+            "13": [{"id": "ap-drukqs-eq", "kind": "eq", "values": {"Low Cut": 135, "Mid Frequency": 380, "Mid": -1.8, "High": 2.0}},
+                   {"id": "ap-drukqs-comp", "kind": "compressor", "values": {"Threshold": -16, "Ratio": 3.5, "Attack": 3, "Release": 55, "Makeup": 1.5}}],
+            "14": [{"id": "ap-idm-eq", "kind": "eq", "values": {"Low Cut": 340, "High": 2.2}}],
             "delay": [{"id": "return-delay", "kind": "delay", "values": {"Sync": 1, "Division": 2, "Feedback": 0.36, "Mix": 1.0}}],
             "reverb": [{"id": "return-reverb", "kind": "reverb", "values": {"Room": 0.52, "Damping": 0.52, "Pre-delay": 10, "Mix": 1.0}}],
-            "master": [{"id": "master-comp", "kind": "compressor", "values": {"Threshold": -12, "Ratio": 2.0, "Attack": 20, "Release": 150}}],
+            "master": [
+                {"id": "master-eq", "kind": "eq", "values": {"Low Cut": 28, "Mid Frequency": 320, "Mid": -1.2, "High": 1.4}},
+                {"id": "master-comp", "kind": "compressor", "values": {"Threshold": -14, "Ratio": 2.4, "Attack": 18, "Release": 110, "Makeup": 1.5}},
+            ],
         },
         "sends": [
             {"delay": 0.20, "reverb": 0.10},
@@ -1052,6 +1175,8 @@ def build() -> None:
             {"delay": 0.00, "reverb": 0.12},
             {"delay": 0.24, "reverb": 0.14},
             {"delay": 0.06, "reverb": 0.10},
+            {"delay": 0.04, "reverb": 0.05},
+            {"delay": 0.12, "reverb": 0.08},
         ],
         "buses": {"delay": {"level": 0.48, "muted": False}, "reverb": {"level": 0.58, "muted": False}, "master": {"level": 0.95, "muted": False}},
     }
@@ -1073,6 +1198,8 @@ def build() -> None:
             {"track_id": "ap-strings", "title": {"zh-CN": "旗袍水墨弦乐", "en": "Qipao Airy Strings"}, "summary": {"zh-CN": "旗袍角色专属：高把位东方抒情透明弦乐。", "en": "Qipao character signature high-register airy strings."}},
             {"track_id": "ap-kawaii", "title": {"zh-CN": "卡哇伊八音盒晶片", "en": "ACG Kawaii Chip Bell"}, "summary": {"zh-CN": "ACG 卡哇伊角色专属：25% 晶片方波 + 闪亮八音盒高频星光（偏右）。", "en": "ACG Kawaii character voice: 8-bit pulse + music-box sparkle (right lane)."}},
             {"track_id": "ap-furry", "title": {"zh-CN": "福瑞弹跳拨弦", "en": "Furry Bounce Pluck"}, "summary": {"zh-CN": "福瑞角色专属：Q弹共振玩具合成器切分律动（中低频微右）。", "en": "Furry character voice: bouncy resonant toy-synth pluck."}},
+            {"track_id": "ap-drukqs", "title": {"zh-CN": "Aphex 碎鼓引擎", "en": "Drukqs Break Kit"}, "summary": {"zh-CN": "总工程 114-125 & 130-137 小节 Aphex Twin (Drukqs) 逐击变调军鼓冲刺与力度斜坡碎鼓。", "en": "Aphex Twin Drukqs-style pitch-retriggered snare rushes and velocity ramps."}},
+            {"track_id": "ap-idm-perc", "title": {"zh-CN": "IDM 立体声微打击", "en": "IDM Micro Perc"}, "summary": {"zh-CN": "Tracker 风格左右声像电路弯折与木/金属微颗粒，与主碎鼓交错对话。", "en": "Tracker ping-pong stereo circuit-bent micro-percussion."}},
         ],
     }
 
