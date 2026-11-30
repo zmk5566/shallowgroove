@@ -725,74 +725,123 @@ def build() -> None:
         "duration": assets["rev_inhale"]["frames"] / ASSET_SR,
     })
 
-    # --- Helper: Aphex Twin (Drukqs / PlayerPro) Tracker Drill-'n'-Bass Generator ---
+    # --- Helper: Aphex Twin (Drukqs / Vordhosbn / Cock/Ver10) Bar-by-Bar Tracker Generator ---
     def add_drukqs_bar(bar: int, intensity: int = 1, rush_end: bool = False, wind_down: bool = False) -> None:
-        """Authentic Drukqs drum programming: per-hit pitch retriggering, velocity ramps,
-        32nd/64th snare rushes, micro-timing ghost drift, and ping-pong IDM micro-perc."""
+        """True bar-by-bar Aphex Twin variation:
+        - Front-loaded, mid-bar, and end-of-bar pitch-arpeggio rushes
+        - Flat-pitch E9x tracker retriggers (x4 / x8 machine-gun repeats, NO arpeggio!)
+        - Sparse breathing contrast bars + L/R ping-pong IDM micro-percussion."""
         b0 = tk(bar)
-        rel = bar - 83
+        S128 = max(12, S64 // 2)
+
+        def flat_retrig(start_t: int, count: int, pitch: int, step_t: int, v_start: int, v_end: int, with_idm: bool = True) -> None:
+            """Tracker E9x flat-pitch machine-gun stutter (x4 or x8 on the EXACT same pitch!)."""
+            for k in range(count):
+                v = int(v_start + (k / max(1, count - 1)) * (v_end - v_start))
+                drukqs.note_t(start_t + k * step_t, max(12, step_t - 4), pitch, v)
+                if with_idm and k % 2 == 1:
+                    idm.note_t(start_t + k * step_t, 14, pitch + 4, min(112, v))
+
+        def pitch_rush(start_t: int, count: int, p_start: int, p_end: int, step_start: float, accel: float, v_start: int, v_end: int) -> None:
+            """Pitched arpeggiated snare rush (ascending or descending, front/mid/back placement)."""
+            t_cur = float(start_t)
+            step = float(step_start)
+            for k in range(count):
+                frac = k / max(1, count - 1)
+                p = int(round(p_start + frac * (p_end - p_start)))
+                v = int(round(v_start + frac * (v_end - v_start)))
+                drukqs.note_t(int(round(t_cur)), 16, p, v)
+                if k % 2 == 0:
+                    idm.note_t(int(round(t_cur)), 14, min(80, p + 6), min(108, v))
+                t_cur += step
+                step = max(float(S128), step * accel)
 
         if wind_down:
-            # Master Bar 137 (P2 Bar 106): decelerating Drukqs cadence (64th -> 32nd -> 16th -> clean stop!)
+            # Master Bar 137 (P2 Bar 106): decelerating wind-down cadence -> spotless Bar 138 cutoff!
             drukqs.note_t(b0, 36, 36, 114)
             drukqs.note_t(b0 + 4 * S16, 32, 38, 102)
             t_cur = float(b0 + 6 * S16)
             step = float(S64)
             for k in range(8):
-                p = 74 - k * 3
-                v = max(42, 118 - k * 10)
-                drukqs.note_t(int(round(t_cur)), 22, p, v)
+                drukqs.note_t(int(round(t_cur)), 20, 72 - k * 3, max(40, 118 - k * 10))
                 if k % 2 == 0:
-                    idm.note_t(int(round(t_cur)), 18, 60 + k * 2, max(40, 92 - k * 7))
+                    idm.note_t(int(round(t_cur)), 16, 60 + k * 2, max(38, 90 - k * 7))
                 t_cur += step
                 step *= 1.24
             return
 
-        # Tight dry IDM kick pattern (syncopated 3/4 breakbeat)
-        kicks = [0, 5, 9] if rel % 2 == 0 else [0, 3, 7, 10]
+        # Distinct kick + hat skeleton per bar so NO two bars share the same groove!
+        kick_variants = [
+            [0, 7],           # sparse open
+            [0, 5, 9],        # syncopated 3/4
+            [0, 3, 7, 10],    # driving
+            [0, 8],           # wide breath
+        ]
+        sparse_bar = bar in (89, 102)  # Classic Cock/Ver 10 breathing contrast bars!
+        kicks = [0, 7] if sparse_bar else kick_variants[bar % 4]
         for st in kicks:
-            drukqs.note_t(b0 + st * S16, 32, 36, 108 if st == 0 else (84 if intensity >= 2 else 74))
+            drukqs.note_t(b0 + st * S16, 32, 36, 110 if st == 0 else (84 if intensity >= 2 else 74))
 
-        # Snapping rim/snare + micro-timing ghost drift (+7/-5 ticks on off-beat ghosts)
-        drukqs.note_t(b0 + 4 * S16, 28, 38, 98)
-        drukqs.note_t(b0 + 8 * S16 + 6, 24, 39, 86)
-        if intensity >= 2:
-            drukqs.note_t(b0 + 2 * S16 - 5, 22, 40, 56)
-            drukqs.note_t(b0 + 11 * S16 + 7, 22, 38, 68)
+        if not sparse_bar:
+            drukqs.note_t(b0 + 4 * S16, 26, 38, 96)
+            drukqs.note_t(b0 + 8 * S16 + 6, 24, 39, 84)
+            hat_pitches = [42, 44, 43, 46, 42, 45, 44, 47, 42, 46, 43, 45]
+            for st in range(12):
+                if intensity == 1 and st % 2 == 1 and st not in (5, 11):
+                    continue
+                v = 84 if st % 4 == 0 else (42 + (st * 7 + bar * 5) % 36)
+                drift = 0 if st % 4 == 0 else ((st % 3) - 1) * 6
+                drukqs.note_t(b0 + st * S16 + drift, 18, hat_pitches[(st + bar) % 12], v)
 
-        # Pitched micro-hats with velocity sculpting (no two consecutive hits identical!)
-        hat_pitches = [42, 44, 43, 46, 42, 45, 44, 47, 42, 46, 43, 45]
-        for st in range(12):
-            if intensity == 1 and st % 2 == 1 and st not in (5, 11):
-                continue
-            v = 86 if st % 4 == 0 else (44 + (st * 7) % 36)
-            drift = 0 if st % 4 == 0 else ((st % 3) - 1) * 6
-            drukqs.note_t(b0 + st * S16 + drift, 18, hat_pitches[(st + rel) % 12], v)
+        # Tracker "Second Drummer" ping-pong stereo clicks (varied per bar)
+        idm_sets = [[1, 5, 9, 11], [2, 6, 8, 10], [1, 3, 7, 10, 11], [2, 4, 9]]
+        for idx, st in enumerate(idm_sets[bar % 4]):
+            idm.note_t(b0 + st * S16 + ((idx % 2) * 5), 16, 54 + ((st * 5 + bar * 3) % 24), 56 + ((idx * 17 + bar * 7) % 42))
 
-        # Tracker "Second Drummer": ping-pong stereo circuit-bent wood/metal micro-perc!
-        idm_steps = [1, 3, 6, 8, 10, 11] if intensity >= 2 else [2, 5, 9, 11]
-        for idx, st in enumerate(idm_steps):
-            p = 54 + ((st * 5 + rel * 3) % 24)
-            v = 54 + ((idx * 17 + rel * 11) % 44)
-            idm.note_t(b0 + st * S16 + ((idx % 2) * 5), 16, p, v)
-
-        # Pitch-retriggered 32nd / 64th Snare Rush with steep velocity ramp!
-        if rush_end:
-            n_hits = 10 if intensity >= 2 else 6
-            t_cur = float(b0 + (7 if intensity >= 2 else 9) * S16)
-            step = float(S32)
-            for k in range(n_hits):
-                p = 50 + ((k * 3 + rel * 2) % 26)
-                v = int(38 + (k / max(1, n_hits - 1)) * 84)
-                drukqs.note_t(int(round(t_cur)), 16, p, v)
-                if k % 2 == 1:
-                    idm.note_t(int(round(t_cur)), 14, 64 + k * 2, min(110, v))
-                t_cur += step
-                step = max(float(S64), step * 0.86)
-        elif intensity >= 2 and rel % 2 == 1:
-            # Mid-bar 4-hit micro-stutter (classic Vordhosbn glitch flick!)
+        # === UNIQUE BAR-BY-BAR APHEX ARCHETYPES (Master 114-125 & 130-136) ===
+        if bar == 83:     # Master 114: FRONT-LOADED descending pitch-rush right on Beat 1!
+            pitch_rush(b0 + S16, 6, 70, 54, S32, 0.90, 108, 52)
+        elif bar == 84:   # Master 115: FLAT-PITCH x4 E9x machine-gun retrigger mid-bar (no arp!)
+            flat_retrig(b0 + 6 * S16, 4, 58, S64, 54, 114)
+        elif bar == 85:   # Master 116: FLAT-PITCH x8 hyper-dense decrescendo burst on Beat 2!
+            flat_retrig(b0 + 4 * S16, 8, 62, S64, 116, 46)
+        elif bar == 86:   # Master 117: END-OF-BAR ascending pitch-arpeggio rush into Bar 87!
+            pitch_rush(b0 + 8 * S16, 7, 50, 72, S32, 0.86, 42, 118)
+        elif bar == 87:   # Master 118: FRONT-LOADED x4 flat-pitch rim/snare stutter on Beat 1!
+            flat_retrig(b0 + S16, 4, 54, S64, 112, 62)
+        elif bar == 88:   # Master 119: DOUBLE-STUTTER (x4 flat @ Beat 1.5 + x4 flat @ Beat 2.75)
+            flat_retrig(b0 + 2 * S16, 4, 54, S64, 58, 108, with_idm=False)
+            flat_retrig(b0 + 7 * S16, 4, 64, S64, 62, 118)
+        elif bar == 89:   # Master 120: SPARSE BREATHING BAR + lightning x8 128th micro-zip on Beat 2.5!
+            flat_retrig(b0 + 6 * S16, 8, 68, S128, 48, 122)
+        elif bar == 90:   # Master 121: Full end-of-bar accelerating pitch-arpeggio into Tutti!
+            pitch_rush(b0 + 7 * S16, 10, 52, 76, S32, 0.84, 40, 124)
+        elif bar == 91:   # Master 122: FRONT-LOADED ascending arpeggio on Beat 1!
+            pitch_rush(b0 + S16, 6, 50, 68, S32, 0.88, 52, 114)
+        elif bar == 92:   # Master 123: FLAT-PITCH x8 machine-gun crescendo across Beat 2.5->3!
+            flat_retrig(b0 + 6 * S16, 8, 60, S64, 44, 124)
+        elif bar == 93:   # Master 124: Call-and-response (x4 flat drukqs @ 1.5 -> x4 ping-pong idm @ 2.5)
+            flat_retrig(b0 + 2 * S16, 4, 56, S64, 106, 56, with_idm=False)
             for k in range(4):
-                drukqs.note_t(b0 + 6 * S16 + k * S64, 14, 56 + k * 4, 52 + k * 16)
+                idm.note_t(b0 + 6 * S16 + k * S64, 14, 66 + k * 3, 64 + k * 14)
+        elif bar == 94:   # Master 125: Decrescendo falling pitch-cascade dissolving into Dropout!
+            pitch_rush(b0 + 6 * S16, 8, 74, 48, S32, 0.92, 118, 42)
+        elif bar == 99:   # Master 130 (Return!): FRONT-LOADED x4 flat-pitch snare smash on Beat 1.5!
+            flat_retrig(b0 + 2 * S16, 4, 58, S64, 122, 72)
+        elif bar == 100:  # Master 131: MID-BAR descending arpeggio rush on Beat 2!
+            pitch_rush(b0 + 4 * S16, 7, 72, 52, S32, 0.88, 114, 50)
+        elif bar == 101:  # Master 132: HYPER-DENSE x8 flat-pitch crescendo on Beat 2.5!
+            flat_retrig(b0 + 6 * S16, 8, 64, S64, 48, 126)
+        elif bar == 102:  # Master 133: SPARSE BREATHING BAR + sudden x4 flat rim burst on Beat 3!
+            flat_retrig(b0 + 8 * S16, 4, 56, S64, 66, 118)
+        elif bar == 103:  # Master 134: FRONT-LOADED x8 flat-pitch decrescendo right on Beat 1.25!
+            flat_retrig(b0 + S16, 8, 56, S128, 122, 46)
+        elif bar == 104:  # Master 135: DUAL-DIRECTION ARPEGGIO (up @ Beat 1.5, down @ Beat 2.75!)
+            pitch_rush(b0 + 2 * S16, 5, 52, 66, S64, 0.94, 58, 112)
+            pitch_rush(b0 + 7 * S16, 5, 72, 54, S64, 0.94, 116, 54)
+        elif bar == 105:  # Master 136: PEAK VORDHOSBN CLIMAX (x4 flat @ 1.5 + x8 flat @ 2.5!)
+            flat_retrig(b0 + 2 * S16, 4, 62, S64, 62, 114)
+            flat_retrig(b0 + 6 * S16, 8, 66, S128, 52, 126)
 
     # --- 6B · LAYERED POLYPHONIC BUILD + DRUKQS CHARGE (Bars 75-90 = Master 106-121) ---
     for bar in range(75, 91):
