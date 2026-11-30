@@ -31,6 +31,7 @@ export const STAGE_CONTROLS:readonly StageControlSpec[]=[
  {address:'guests',label:'Stage · 群像 Guests',min:0,max:STAGE_GUESTS.length-1,step:1,init:0,discrete:true},
  {address:'split',label:'Stage · 分屏 Split',min:0,max:STAGE_SPLITS.length-1,step:1,init:0,discrete:true},
  {address:'splitAngle',label:'Stage · 分屏角度 SplitAngle',min:-90,max:90,step:1,init:0,discrete:false},
+ {address:'note',label:'Stage · 葫芦丝指法音高 Note',min:0,max:127,step:1,init:0,discrete:true},
  {address:'distortion',label:'Stage · 鱼眼畸变 Distortion',min:-0.2,max:0.85,step:0.01,init:0,discrete:false},
  {address:'chromatic',label:'Stage · RGB色差 Chromatic',min:0,max:0.03,step:0.001,init:0,discrete:false},
  {address:'scanlines',label:'Stage · 扫描线 Scanlines',min:0,max:1,step:0.01,init:0,discrete:false},
@@ -48,6 +49,7 @@ export interface StageAutomationSnapshot {
  guests?:(typeof STAGE_GUESTS)[number];
  split?:(typeof STAGE_SPLITS)[number];
  splitAngle?:number;
+ note?:number;
  distortion?:number;
  chromatic?:number;
  scanlines?:number;
@@ -77,6 +79,7 @@ export function evaluateStageAutomation(project:Project|null|undefined,tick:numb
    case 'guests': out.guests=clampIndex(STAGE_GUESTS,v); break;
    case 'split': out.split=clampIndex(STAGE_SPLITS,v); break;
    case 'splitAngle': out.splitAngle=Number(v.toFixed(2)); break;
+   case 'note': out.note=Math.max(0,Math.min(127,Math.round(v))); break;
    case 'distortion': out.distortion=Number(v.toFixed(4)); break;
    case 'chromatic': out.chromatic=Number(v.toFixed(5)); break;
    case 'scanlines': out.scanlines=Number(v.toFixed(4)); break;

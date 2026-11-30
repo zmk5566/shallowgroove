@@ -769,8 +769,8 @@ export default function App(){
   }
   const projectId=editorState.current.exampleId||e.project?.title||'';
   const stage=evaluateStageAutomation(e.project,tick);
-  let activeNote:number|null=null;
-  if(e.playing&&e.project){
+  let activeNote:number|null=stage?.note&&stage.note>0?stage.note:null;
+  if(activeNote===null&&e.playing&&e.project){
    let latestTick=-1;
    for(const tr of e.project.tracks){
     if(tr.mute||tr.kind==='audio'||tr.midi_channel===10||tr.midi_channel===11||tr.midi_channel>=14)continue;

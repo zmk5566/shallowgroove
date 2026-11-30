@@ -40,6 +40,73 @@ def dedup_points(pts: list[dict]) -> list[dict]:
     return [{"tick": t, "value": v} for t, v in sorted(by_tick.items())]
 
 
+def extract_hulusi_note_lane(tracks: list[dict], assets: dict[str, dict]) -> list[tuple[int, float]]:
+    """Fast autocorrelation pitch tracker on real recorded Hulusi audio clips
+    (`mist-hulusi-audio` in Part I and `ap-hulusi` in Part II) so Alan's 7-hole
+    fingers move in real-time sync with the actual acoustic Hulusi performance!"""
+    pts: list[tuple[int, float]] = [(0, 0.0)]
+    target_ids = {"mist-hulusi-audio", "ap-hulusi"}
+    for tr in tracks:
+        if tr.get("id") not in target_ids:
+            continue
+        is_p1 = tr.get("id") == "mist-hulusi-audio"
+        bpm = 76.0 if is_p1 else 120.0
+        ticks_per_sec = (bpm / 60.0) * 480.0
+        for clip in tr.get("audioClips", []):
+            asset = assets.get(clip.get("assetId", ""))
+            if not asset or not asset.get("pcm"):
+                continue
+            sr = int(asset.get("sampleRate", 24000))
+            ch = int(asset.get("channels", 1))
+            raw = np.frombuffer(base64.b64decode(asset["pcm"]), dtype="<i2").astype(np.float64) / 32768.0
+            if ch > 1:
+                raw = raw.reshape(-1, ch).mean(axis=1)
+            start_tick = int(clip.get("startTick", 0))
+            offset_sec = float(clip.get("offset", 0.0))
+            dur_sec = float(clip.get("duration", len(raw) / sr))
+            i0 = max(0, int(offset_sec * sr))
+            i1 = min(len(raw), int((offset_sec + dur_sec) * sr))
+            seg = raw[i0:i1]
+            if len(seg) < int(0.06 * sr):
+                continue
+
+            hop = int(0.14 * sr)
+            win = int(0.09 * sr)
+            min_lag = max(1, int(sr / 920.0))   # ~A#5
+            max_lag = min(win // 2, int(sr / 210.0))  # ~G#3
+            prev_midi = 0
+            for pos in range(0, len(seg) - win, hop):
+                frame = seg[pos:pos + win]
+                rms = float(np.sqrt(np.mean(frame * frame)))
+                tick = start_tick + int((pos / sr) * ticks_per_sec)
+                if rms < 0.025:
+                    if prev_midi != 0:
+                        pts.append((tick, 0.0))
+                        prev_midi = 0
+                    continue
+                frame = frame - np.mean(frame)
+                corr = np.correlate(frame, frame, mode="full")[win - 1:]
+                if corr[0] <= 1e-8:
+                    continue
+                corr /= corr[0]
+                sub = corr[min_lag:max_lag]
+                if len(sub) == 0:
+                    continue
+                best_idx = int(np.argmax(sub))
+                if sub[best_idx] < 0.38:
+                    continue
+                freq = sr / float(min_lag + best_idx)
+                midi = int(round(69.0 + 12.0 * np.log2(freq / 440.0)))
+                midi = max(55, min(81, midi))
+                if midi != prev_midi:
+                    pts.append((tick, midi / 127.0))
+                    prev_midi = midi
+            end_clip_tick = start_tick + int((len(seg) / sr) * ticks_per_sec)
+            if prev_midi != 0:
+                pts.append((end_clip_tick, 0.0))
+    return pts
+
+
 def make_prologue_sfx(dur_sec: float = 25.26, sr: int = ASSET_SR) -> dict:
     """Synthesize a tasteful 25.26s (8 bars @ 76 BPM) cinematic ambient SFX bed:
     0.0-6.2s  : Shot 1 — Quiet office hum, light keyboard clicks, laptop close snap + gentle sigh
@@ -247,10 +314,10 @@ def main() -> None:
             (4 * 1920, 10/12),                   # party-farewell (Dolly Out)
             (5 * 1920, 11/12),                   # lonely-room (Low Wide cold)
             (int(6.5 * 1920), 12/12),            # flyer-closeup (ECU desk flyer -> tilt up pickup!)
-            (OFFSET_P1, 0/12),                   # hero (Solo Boat rowing out into mist)
-            (OFFSET_P1 + 8 * 1920, 2/12),        # fingering (CyHulu close-up practicing!)
-            (OFFSET_P1 + 16 * 1920, 1/12),       # orbit (bamboo valley breakthrough)
-            (OFFSET_P1 + 24 * 1920, 0/12),       # hero (serene resolution)
+            (OFFSET_P1, 0/12),                   # hero (Solo Boat rowing out into ink river mist)
+            (OFFSET_P1 + 8 * 1920, 2/12),        # fingering (3/4 close-up on hands & 7 holes!)
+            (OFFSET_P1 + 16 * 1920, 1/12),       # orbit (Yunnan bamboo valley dawn breakthrough!)
+            (OFFSET_P1 + 25 * 1920, 0/12),       # hero (serene ink river resolution)
         ]),
         mk_stage("stage-camera-cut", "cameraCut", "Stage · 切镜 CameraCut", 0, 1, [
             (0, 1.0),                            # Hard cut into Office
@@ -259,7 +326,7 @@ def main() -> None:
             (5 * 1920, 1.0),                     # Hard cut into Cold Lonely Room!
             (int(6.5 * 1920), 1.0),              # Hard cut into Flyer Close-Up!
             (int(7.25 * 1920), 0.0),             # Smooth Tilt Up while picking up CyHulu!
-            (OFFSET_P1, 0.0),                    # Smooth into Part I Solo Boat
+            (OFFSET_P1, 0.0),                    # Smooth filmic glide into Part I Solo Boat
         ]),
         mk_stage("stage-action", "action", "Stage · 动作 Action", 0, 9, [
             (0, 1/9),                            # work-finish (Last Day at Office)
@@ -270,12 +337,21 @@ def main() -> None:
             (int(7.25 * 1920), 6/9),             # pickup-hulusi (Lifting glowing CyHulu!)
             (OFFSET_P1, 7/9),                    # row (Part I Bar 1-4: Solo Boat rowing)
             (OFFSET_P1 + 4 * 1920, 0/9),         # play (Part I Bar 5+: Playing CyHulu!)
+            # Part II Bars 5-12: Home AI Duet call-and-response (Alan plays vs listens!)
+            (OFFSET_P2 + 4 * 1440, 0/9),         # Bar 5: Alan plays
+            (OFFSET_P2 + 6 * 1440, 8/9),         # Bar 7: Alan listens to AI reply!
+            (OFFSET_P2 + 8 * 1440, 0/9),         # Bar 9: Alan plays answer!
+            (OFFSET_P2 + 10 * 1440, 8/9),        # Bar 11: Alan listens to AI!
+            (OFFSET_P2 + 12 * 1440, 0/9),        # Bar 13+: Play together through Split Fiction, Relay & Reunion!
+            # Part II Finale Curtain Call (Bars 111-114)
+            (OFFSET_P2 + 110 * 1440, 9/9),       # Bar 111: Graceful bow on solo boat
+            (OFFSET_P2 + 112 * 1440, 3/9),       # Bar 113: Warm curtain-call wave!
         ]),
         mk_stage("stage-variant", "variant", "Stage · 角色 Variant", 0, 10, [
             (0, 0/10),                           # alan throughout Prologue & Part I!
         ]),
         mk_stage("stage-shader", "charShader", "Stage · 人物 Shader", 0, 6, [
-            (0, 0/6),                            # toon (Office + Party + Lonely + Boat — cohesive toon!)
+            (0, 0/6),                            # toon (Office + Party + Lonely + Solo Boat — cohesive warm toon!)
         ]),
         mk_stage("stage-post", "postStyle", "Stage · 后期风格 Post", 0, 3, [
             (0, 0/3),                            # toon (crisp 60fps throughout Prologue & Part I!)
@@ -284,18 +360,21 @@ def main() -> None:
             (0, 0/5),                            # none (alone at office desk)
             (2 * 1920, 5/5),                     # office-party (2 understated neutral colleagues holding cups!)
             (4 * 1920, 0/5),                     # none (colleagues wave & walk out during Shot 3 farewell!)
-            (OFFSET_P1, 0/5),                    # none (solo boat!)
-            (OFFSET_P1 + 12 * 1920, 1/5),        # ai-duet (AI companion enters mid-Part I when practicing!)
-            (OFFSET_P1 + 24 * 1920, 0/5),        # none (Alan confident on her own)
+            (OFFSET_P1, 0/5),                    # none throughout ALL of Part I (Alan practices alone on the boat!)
         ]),
         mk_stage("stage-split", "split", "Stage · 分屏 Split", 0, 2, [(0, 0/2)]),
         mk_stage("stage-split-angle", "splitAngle", "Stage · 分屏角度 SplitAngle", -90, 90, [
-            (0, 0.5),                            # 0 deg vertical default
-            (OFFSET_P2 + 8 * 1440, 0.5),         # Part II split opens vertical (0 deg)
-            (OFFSET_P2 + 12 * 1440, (20 + 90) / 180.0),   # Split Fiction tilt +20 deg!
-            (OFFSET_P2 + 18 * 1440, (-16 + 90) / 180.0),  # Split Fiction swing -16 deg!
-            (OFFSET_P2 + 24 * 1440, 0.5),        # Return to 0 deg
+            (0, 0.5),                                      # 0 deg vertical default
+            (OFFSET_P2 + 12 * 1440, 0.5),                  # Part II Bar 13: manga-home opens 0 deg
+            (OFFSET_P2 + 15 * 1440, (16 + 90) / 180.0),    # Bar 16: gentle Split Fiction tilt +16 deg
+            (OFFSET_P2 + 18 * 1440, (-12 + 90) / 180.0),   # Bar 19: counter-swing -12 deg
+            (OFFSET_P2 + 20 * 1440, 0.5),                  # Bar 21: return 0 deg
+            (OFFSET_P2 + 44 * 1440, 0.5),                  # Part II Bar 45: manga-cyber opens 0 deg
+            (OFFSET_P2 + 45 * 1440, (22 + 90) / 180.0),    # Bar 46: bold cyber tilt +22 deg!
+            (OFFSET_P2 + 47 * 1440, (-18 + 90) / 180.0),   # Bar 48: swing -18 deg!
+            (OFFSET_P2 + 48 * 1440, 0.5),                  # Bar 49: return 0 deg
         ], 1, "linear"),
+        mk_stage("stage-note", "note", "Stage · 葫芦丝指法音高 Note", 0, 127, extract_hulusi_note_lane(tracks, assets)),
         mk_stage("stage-distortion", "distortion", "Stage · 鱼眼畸变 Distortion", -0.2, 0.85, [(0, 0.19)], 0.01, "linear"),
         mk_stage("stage-chromatic", "chromatic", "Stage · RGB色差 Chromatic", 0.0, 0.03, [(0, 0.0)], 0.001, "linear"),
         mk_stage("stage-flash", "invertFlash", "Stage · 闪白反相 Flash", 0.0, 1.0, [(0, 0.0)], 0.01, "linear"),
@@ -335,6 +414,14 @@ def main() -> None:
             ln["id"] = f"p2-{ln['id']}"
             ln["points"] = dedup_points(shifted_pts)
             track_lanes.append(ln)
+
+    # Keep Solo Boat Finale (Part II Bar 107+) in warm cohesive toon shading (NOT ink-outline / dither-ink!)
+    finale_tick = OFFSET_P2 + 106 * 1440
+    for key in [("stage", "charShader"), ("stage", "postStyle")]:
+        if key in master_lanes:
+            pts = [pt for pt in master_lanes[key]["points"] if pt["tick"] < finale_tick]
+            pts.append({"tick": finale_tick, "value": 0.0})
+            master_lanes[key]["points"] = dedup_points(pts)
 
     automation = list(master_lanes.values()) + track_lanes
 
