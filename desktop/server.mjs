@@ -47,7 +47,7 @@ server.once('listening',async()=>{
  }
  process.send?.({port});
 });
-server.listen(dev?0:5198,'127.0.0.1');
+server.listen(dev?5173:5198,'0.0.0.0');
 let closing=false;
 async function shutdown(){if(closing)return;closing=true;await vite?.close();await Promise.allSettled(plugins.map(p=>p.closeBundle?.()));server.close();setTimeout(()=>process.exit(),500).unref();}
 process.on('SIGTERM',shutdown);process.on('disconnect',shutdown);

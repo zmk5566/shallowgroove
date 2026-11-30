@@ -769,7 +769,23 @@ export default function App(){
   }
   const projectId=editorState.current.exampleId||e.project?.title||'';
   const stage=evaluateStageAutomation(e.project,tick);
-  hexblocks.send({type:'stage_telemetry',low:Number(bands.low.toFixed(4)),mid:Number(bands.mid.toFixed(4)),high:Number(bands.high.toFixed(4)),rms:Number(bands.rms.toFixed(4)),kick:Number(bands.kick.toFixed(4)),bpm:Number(e.bpm.toFixed(2)),playing:e.playing,bar,beat,projectId,...(stage?{stage}:{})});
+  let activeNote:number|null=null;
+  if(e.playing&&e.project){
+   let latestTick=-1;
+   for(const tr of e.project.tracks){
+    if(tr.mute||tr.kind==='audio'||tr.midi_channel===10||tr.midi_channel===11||tr.midi_channel>=14)continue;
+    if(/sub|kit|drum|perc|tape|fx|drone/i.test(tr.id))continue;
+    let onPitch:number|null=null,onTick=-1;
+    for(const ev of tr.events){
+     if(ev.tick>tick)break;
+     const st=ev.status&0xf0;
+     if(st===0x90&&ev.data[1]>0){onPitch=ev.data[0];onTick=ev.tick;}
+     else if((st===0x80||(st===0x90&&ev.data[1]===0))&&ev.data[0]===onPitch){onPitch=null;}
+    }
+    if(onPitch!==null&&onTick>=latestTick){latestTick=onTick;activeNote=onPitch;}
+   }
+  }
+  hexblocks.send({type:'stage_telemetry',low:Number(bands.low.toFixed(4)),mid:Number(bands.mid.toFixed(4)),high:Number(bands.high.toFixed(4)),rms:Number(bands.rms.toFixed(4)),kick:Number(bands.kick.toFixed(4)),bpm:Number(e.bpm.toFixed(2)),playing:e.playing,bar,beat,projectId,...(activeNote!==null?{activeNote}:{}),...(stage?{stage}:{})});
  });
  useEffect(()=>{const timer=setInterval(()=>{signals.sensors(hexblocks.live.current.active?hexblocks.live.current.connectors:[],hexblocks.subscribe);signals.publish();applyHardwareFrame();sendStageTelemetry();},33);return()=>clearInterval(timer);},[]);
  function trackMenu(index:number){if(busy||assistantTurn.current)return;selectChannel(index);setMenuTrack(index);setRename(project!.tracks[index].name);trackDialog.current?.showModal();}

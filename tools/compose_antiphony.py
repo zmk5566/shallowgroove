@@ -798,6 +798,19 @@ def build() -> None:
         for idx, st in enumerate(idm_sets[bar % 4]):
             idm.note_t(b0 + st * S16 + ((idx % 2) * 5), 16, 54 + ((st * 5 + bar * 3) % 24), 56 + ((idx * 17 + bar * 7) % 42))
 
+        def tuplet_end(divs: int, pitches: list[int], v_start: int, v_end: int, with_idm: bool = True) -> None:
+            """Triplet (divs=3, 320 ticks) or Sextuplet (divs=6, 160 ticks) spanning the last 2 beats (960 ticks)!"""
+            span = 2 * PPQN  # 960 ticks (Beats 2 & 3)
+            start_t = b0 + PPQN
+            step_t = span / divs
+            for k in range(divs):
+                t_hit = int(round(start_t + k * step_t))
+                p = pitches[k % len(pitches)]
+                v = int(round(v_start + (k / max(1, divs - 1)) * (v_end - v_start)))
+                drukqs.note_t(t_hit, max(16, int(step_t * 0.65)), p, v)
+                if with_idm:
+                    idm.note_t(t_hit, 16, min(80, p + 5), min(110, int(v * 0.88)))
+
         # === UNIQUE BAR-BY-BAR APHEX ARCHETYPES (Master 114-125 & 130-136) ===
         if bar == 83:     # Master 114: FRONT-LOADED descending pitch-rush right on Beat 1!
             pitch_rush(b0 + S16, 6, 70, 54, S32, 0.90, 108, 52)
@@ -805,8 +818,8 @@ def build() -> None:
             flat_retrig(b0 + 6 * S16, 4, 58, S64, 54, 114)
         elif bar == 85:   # Master 116: FLAT-PITCH x8 hyper-dense decrescendo burst on Beat 2!
             flat_retrig(b0 + 4 * S16, 8, 62, S64, 116, 46)
-        elif bar == 86:   # Master 117: END-OF-BAR ascending pitch-arpeggio rush into Bar 87!
-            pitch_rush(b0 + 8 * S16, 7, 50, 72, S32, 0.86, 42, 118)
+        elif bar == 86:   # Master 117: LAST-2-BEATS SEXTUPLET (六连音 160 ticks) ascending rush!
+            tuplet_end(6, [52, 56, 60, 64, 68, 72], 48, 120)
         elif bar == 87:   # Master 118: FRONT-LOADED x4 flat-pitch rim/snare stutter on Beat 1!
             flat_retrig(b0 + S16, 4, 54, S64, 112, 62)
         elif bar == 88:   # Master 119: DOUBLE-STUTTER (x4 flat @ Beat 1.5 + x4 flat @ Beat 2.75)
@@ -814,8 +827,9 @@ def build() -> None:
             flat_retrig(b0 + 7 * S16, 4, 64, S64, 62, 118)
         elif bar == 89:   # Master 120: SPARSE BREATHING BAR + lightning x8 128th micro-zip on Beat 2.5!
             flat_retrig(b0 + 6 * S16, 8, 68, S128, 48, 122)
-        elif bar == 90:   # Master 121: Full end-of-bar accelerating pitch-arpeggio into Tutti!
-            pitch_rush(b0 + 7 * S16, 10, 52, 76, S32, 0.84, 40, 124)
+        elif bar == 90:   # Master 121: LAST-2-BEATS TRIPLET (三连音 320 ticks) heavy cross-punch + 6-tuplet shimmer!
+            tuplet_end(3, [38, 58, 68], 102, 124, with_idm=False)
+            tuplet_end(6, [60, 64, 68, 70, 72, 76], 46, 116, with_idm=True)
         elif bar == 91:   # Master 122: FRONT-LOADED ascending arpeggio on Beat 1!
             pitch_rush(b0 + S16, 6, 50, 68, S32, 0.88, 52, 114)
         elif bar == 92:   # Master 123: FLAT-PITCH x8 machine-gun crescendo across Beat 2.5->3!
@@ -824,21 +838,20 @@ def build() -> None:
             flat_retrig(b0 + 2 * S16, 4, 56, S64, 106, 56, with_idm=False)
             for k in range(4):
                 idm.note_t(b0 + 6 * S16 + k * S64, 14, 66 + k * 3, 64 + k * 14)
-        elif bar == 94:   # Master 125: Decrescendo falling pitch-cascade dissolving into Dropout!
-            pitch_rush(b0 + 6 * S16, 8, 74, 48, S32, 0.92, 118, 42)
+        elif bar == 94:   # Master 125: LAST-2-BEATS SEXTUPLET (六连音) decrescendo cascade into Dropout!
+            tuplet_end(6, [72, 68, 64, 58, 54, 48], 118, 42)
         elif bar == 99:   # Master 130 (Return!): FRONT-LOADED x4 flat-pitch snare smash on Beat 1.5!
             flat_retrig(b0 + 2 * S16, 4, 58, S64, 122, 72)
-        elif bar == 100:  # Master 131: MID-BAR descending arpeggio rush on Beat 2!
-            pitch_rush(b0 + 4 * S16, 7, 72, 52, S32, 0.88, 114, 50)
+        elif bar == 100:  # Master 131: LAST-2-BEATS TRIPLET (三连音 320 ticks) bold 3-against-2 cross-rhythm!
+            tuplet_end(3, [66, 58, 52], 118, 92)
         elif bar == 101:  # Master 132: HYPER-DENSE x8 flat-pitch crescendo on Beat 2.5!
             flat_retrig(b0 + 6 * S16, 8, 64, S64, 48, 126)
         elif bar == 102:  # Master 133: SPARSE BREATHING BAR + sudden x4 flat rim burst on Beat 3!
             flat_retrig(b0 + 8 * S16, 4, 56, S64, 66, 118)
         elif bar == 103:  # Master 134: FRONT-LOADED x8 flat-pitch decrescendo right on Beat 1.25!
             flat_retrig(b0 + S16, 8, 56, S128, 122, 46)
-        elif bar == 104:  # Master 135: DUAL-DIRECTION ARPEGGIO (up @ Beat 1.5, down @ Beat 2.75!)
-            pitch_rush(b0 + 2 * S16, 5, 52, 66, S64, 0.94, 58, 112)
-            pitch_rush(b0 + 7 * S16, 5, 72, 54, S64, 0.94, 116, 54)
+        elif bar == 104:  # Master 135: LAST-2-BEATS SEXTUPLET (六连音) octave-jumping Aphex bounce!
+            tuplet_end(6, [56, 68, 56, 68, 60, 72], 62, 122)
         elif bar == 105:  # Master 136: PEAK VORDHOSBN CLIMAX (x4 flat @ 1.5 + x8 flat @ 2.5!)
             flat_retrig(b0 + 2 * S16, 4, 62, S64, 62, 114)
             flat_retrig(b0 + 6 * S16, 8, 66, S128, 52, 126)
@@ -1040,86 +1053,118 @@ def build() -> None:
         lane("tape-hiss", "ap-tape", "instrument", "/Tape_Room_Bed/Hiss", "Hiss", 0, 1,
              [(1, 0.50), (5, 0.30), (33, 0.22), (35, 0.42), (37, 0.18), (55, 0.20), (111, 0.44), (114, 0.18)]),
 
-        # === MASTER STAGE VISUAL AUTOMATION (aligned to 114-bar form!) ===
-        lane("stage-world", "master", "stage", "world", "Stage · 场景 World", 0, 8, [
-            (1, 3/8),       # Bar 1-20: kl-home
-            (21, 5/8),      # Bar 21-32: park-plaza
-            (33.0, 1/8), (33.333, 3/8), (33.667, 4/8),
-            (34.0, 5/8), (34.333, 7/8), (34.667, 8/8),
-            (37, 8/8),      # cyber-ocean
-            (41, 7/8),      # storm-ocean
-            (45, 8/8),      # cyber-ocean (manga-cyber split)
-            (49, 2/8),      # globe
-            (53, 5/8),      # park-plaza (2-bar sunlit pivot -> straight into Plaza Musicking!)
-            (59, 8/8),      # brief cyber flash for Cyber soloist!
-            (63, 5/8),      # back to park-plaza for Furry / Qipao / Build / Tutti!
-            (107, 0/8),     # river (serene dissolution)
+        # === MASTER STAGE VISUAL AUTOMATION (12 worlds 0..11, cohesive shaders, personal-world relay & beat-locked cues!) ===
+        lane("stage-world", "master", "stage", "world", "Stage · 场景 World", 0, 11, [
+            (1, 3/11),       # Bar 1-20: kl-home (Alan practices at home -> OTS duet with AI -> manga-home split)
+            (21, 5/11),      # Bar 21-32: park-plaza (growing confidence — 3-wave choir outdoors)
+            # Bar 33-34: 咚×3 · 咚×6 beat-locked portal montage -> deep cyber-ocean!
+            (33.0, 1/11),    # yunnan
+            (33.333, 3/11),  # kl-home
+            (33.667, 4/11),  # saikung-home
+            (34.0, 5/11),    # park-plaza
+            (34.333, 7/11),  # storm-ocean
+            (34.667, 8/11),  # cyber-ocean
+            # Act E (G# Minor Deep Cyber Space & Online Friends):
+            (37, 8/11),      # cyber-ocean (high-contrast obsidian neon!)
+            (45, 8/11),      # cyber-ocean (manga-cyber split)
+            (49, 2/11),      # globe (transcontinental online friends!)
+            # Act F (2-bar sunlit pivot):
+            (53, 1/11),      # yunnan (bright sunlit bamboo pivot!)
+            # Act VI-A (PERSONAL-WORLD RELAY — each soloist plays in their OWN world!):
+            (55, 9/11),      # acg-room (Kawaii pastel pixel room!)
+            (59, 8/11),      # cyber-ocean (Cyber deep neon!)
+            (63, 10/11),     # furry-camp (Furry sunlit forest camp!)
+            (67, 4/11),      # saikung-home (Qipao village house!)
+            (69, 9/11),      # acg-room (Kawaii 2-bar!)
+            (71, 8/11),      # cyber-ocean (Cyber 2-bar!)
+            (73, 1/11),      # yunnan (Yunnan call-to-gather!)
+            # Act VI-B/C (Converging from online -> OFFLINE PARK PLAZA MUSICKING!):
+            (75, 2/11),      # globe (brief online convergence!)
+            (77, 5/11),      # park-plaza (everyone meets offline in the sunlit Park Plaza!)
+            # Act VII (Clean cutoff -> Full-circle return to Ink River Solo Boat!):
+            (107, 0/11),     # river (serene solo boat finale!)
         ], 1, "step"),
 
         lane("stage-camera", "master", "stage", "camera", "Stage · 镜头 Camera", 0, 7, [
-            (1, 0/7), (5, 6/7), (21, 7/7), (33, 2/7), (34, 3/7),
-            (37, 7/7), (45, 2/7), (49, 5/7),
-            (53, 0/7),      # hero (2-bar sunlit pivot)
-            (55, 2/7),      # fingering (Kawaii!)
-            (59, 3/7),      # fisheye-rush (Cyber!)
-            (63, 1/7),      # orbit (Furry!)
-            (67, 0/7),      # hero (Fast 2-bar Relay!)
-            (75, 1/7),      # orbit (Layered Build)
-            (91, 7/7),      # orbit-360 (Grand Tutti 360°!)
-            (99, 4/7),      # top-plaza (Overhead Musicking Circle!)
-            (103, 7/7),     # orbit-360 (Final Tutti Climax!)
-            (107, 0/7),     # hero (Coda)
+            (1, 0/7),        # hero (solo warm-up)
+            (5, 6/7),        # duet-home (cinematic OTS shot-reverse-shot + arc dolly with AI!)
+            (21, 7/7),       # orbit-360 (3-wave choir confidence!)
+            (33, 2/7),       # fingering (咚·咚·咚)
+            (34, 3/7),       # fisheye-rush (咚×6 + siuuuuu~)
+            (37, 7/7),       # orbit-360 (deep cyber!)
+            (45, 2/7),       # fingering (hybrid acoustic awakening!)
+            (49, 5/7),       # globe-dive (online friends climax!)
+            (53, 0/7),       # hero (2-bar pivot)
+            # Relay spotlights:
+            (55, 2/7),       # fingering (Kawaii)
+            (59, 3/7),       # fisheye-rush (Cyber)
+            (63, 1/7),       # orbit (Furry)
+            (67, 0/7),       # hero (Fast 2-bar montage!)
+            # Offline Park Plaza & Aphex Drukqs beat-locked camera cuts!
+            (75, 5/7),       # globe-dive (online -> offline bridge)
+            (77, 1/7),       # orbit (gathering in park plaza)
+            (83, 3/7),       # fisheye-rush (Master 114: Drukqs charge!)
+            (91, 7/7),       # orbit-360 (Tutti wave 1!)
+            (95, 0/7),       # hero (Master 126-128: DRUM DROPOUT intimate focus on Alan!)
+            (98, 3/7),       # fisheye-rush (Master 129: Epic Fill!)
+            (99, 7/7),       # orbit-360 (Master 130: EXPLOSIVE RETURN 360°!)
+            (103, 4/7),      # top-plaza (Overhead musicking circle!)
+            (105, 7/7),      # orbit-360 (Final tutti swirl!)
+            (107, 0/7),      # hero (Master 138: Clean cutoff -> solo boat bow & wave!)
         ], 1, "step"),
 
         lane("stage-variant", "master", "stage", "variant", "Stage · 角色 Variant", 0, 8, [
-            (1, 0/8), (21, 2/8), (29, 3/8),
+            (1, 0/8),        # alan
+            (21, 0/8),       # alan (keeps Alan as hero in choir!)
             (33.0, 1/8), (33.333, 5/8), (33.667, 6/8),
             (34.0, 2/8), (34.333, 7/8), (34.667, 8/8),
-            (41, 7/8), (45, 6/8), (49, 1/8),
-            (53, 1/8),      # yunnan (2-bar B Major pivot!)
-            (55, 6/8),      # acg (Kawaii!)
-            (59, 8/8),      # cyber (Acid + Drill!)
-            (63, 7/8),      # furry (Furry Bounce!)
-            (67, 3/8),      # qipao (Lyric Strings!)
-            (69, 6/8),      # acg
-            (71, 8/8),      # cyber
-            (73, 1/8),      # yunnan (Call-to-Gather!)
-            (75, 2/8),      # taishan (Build foundation)
-            (91, 0/8),      # alan (Center Hero surrounded by all 6 multi-shader guests!)
+            (37, 8/8),       # cyber
+            (45, 0/8),       # alan (returns as real acoustic Hulusi breaks through!)
+            (53, 1/8),       # yunnan
+            # Personal-world Relay:
+            (55, 6/8),       # acg (in acg-room!)
+            (59, 8/8),       # cyber (in cyber-ocean!)
+            (63, 7/8),       # furry (in furry-camp!)
+            (67, 3/8),       # qipao (in saikung-home!)
+            (69, 6/8),       # acg
+            (71, 8/8),       # cyber
+            (73, 1/8),       # yunnan
+            (75, 0/8),       # alan (reunites with everyone offline in park-plaza!)
         ], 1, "step"),
 
+        # Cohesive story-driven shaders: warm toon in real worlds, wireframe/glitch ONLY in cyber!
         lane("stage-shader", "master", "stage", "charShader", "Stage · 人物 Shader", 0, 6, [
-            (1, 1/6), (5, 0/6),
-            (33.0, 2/6), (33.333, 0/6), (33.667, 3/6), (34.0, 4/6), (35.0, 6/6),
-            (41, 4/6), (45, 5/6), (49, 3/6),
-            (53, 0/6),      # toon (yunnan pivot)
-            (55, 0/6),      # toon (acg kawaii)
-            (59, 4/6),      # chromatic-glitch (cyber)
-            (63, 1/6),      # dither-1bit (furry)
-            (67, 2/6),      # ink-outline (qipao)
-            (69, 0/6),      # toon (acg)
-            (71, 6/6),      # wireframe (cyber)
-            (73, 0/6),      # toon (yunnan)
-            (75, 5/6),      # thermal (taishan)
-            (91, 0/6),      # toon (alan hero in multi-shader plaza!)
-            (107, 2/6),     # ink-outline (final breath)
-            (111, 1/6),     # dither-1bit (wuuuuu)
+            (1, 0/6),        # toon (real Alan at home & park)
+            (34.0, 4/6),     # chromatic-glitch (portal rush)
+            (35.0, 6/6),     # wireframe (deep cyber space)
+            (45, 0/6),       # toon (real Alan breaks through cyber!)
+            (59, 4/6),       # chromatic-glitch (Cyber soloist in cyber-ocean)
+            (63, 0/6),       # toon (warm cohesive animation for Furry/Qipao/Yunnan/Park!)
+            (71, 6/6),       # wireframe (Cyber 2-bar)
+            (73, 0/6),       # toon (Park Plaza offline reunion — cohesive warm film look!)
+            (107, 2/6),      # ink-outline (serene solo boat ink finale!)
         ], 1, "step"),
 
         lane("stage-post", "master", "stage", "postStyle", "Stage · 后期风格 Post", 0, 3, [
-            (1, 1/3), (5, 0/3), (34, 3/3), (45, 2/3), (53, 0/3),
-            (55, 2/3),      # dither-color (Kawaii pop!)
-            (59, 3/3),      # cyber-glitch (Cyber relay!)
-            (63, 0/3),      # toon (Furry / Plaza Tutti!)
-            (111, 1/3),     # dither-ink (Wuuuuu Coda)
+            (1, 0/3),        # toon (clean crisp 60fps real world!)
+            (34, 3/3),       # cyber-glitch (portal & deep cyber!)
+            (49, 0/3),       # toon
+            (59, 3/3),       # cyber-glitch (Cyber relay!)
+            (63, 0/3),       # toon (Furry / Qipao / Park Plaza!)
+            (111, 1/3),      # dither-ink (Wuuuuu Coda dissolution)
         ], 1, "step"),
 
         lane("stage-guests", "master", "stage", "guests", "Stage · 群像 Guests", 0, 4, [
-            (1, 0/4), (5, 1/4), (21, 3/4), (33, 0/4), (37, 1/4), (49, 4/4),
-            (53, 0/4),      # none (clean solo spotlight during Pivot & Relay!)
-            (75, 2/4),      # plaza-build (musicians gathering!)
-            (91, 3/4),      # plaza-full (ALL 6 multi-shader musicians in the plaza!)
-            (107, 0/4),     # none (final breath & wuuuuu)
+            (1, 0/4),        # none
+            (5, 1/4),        # ai-duet (Alan + Hologram AI face-to-face!)
+            (21, 2/4),       # plaza-build (growing confidence outdoors)
+            (33, 0/4),       # none
+            (37, 1/4),       # ai-duet
+            (49, 4/4),       # remote-trio (online friends on globe!)
+            (53, 0/4),       # none (clean solo spotlight in each character's own world!)
+            (77, 2/4),       # plaza-build (friends arriving at park plaza!)
+            (87, 3/4),       # plaza-full (ALL friends reunited offline!)
+            (107, 0/4),      # none (solo boat finale)
         ], 1, "step"),
 
         lane("stage-split", "master", "stage", "split", "Stage · 漫画分屏 Split", 0, 2, [
@@ -1127,18 +1172,20 @@ def build() -> None:
         ], 1, "step"),
 
         lane("stage-distortion", "master", "stage", "distortion", "Stage · 鱼眼畸变 Distortion", -0.2, 0.85, [
-            (1, 0.19), (21, 0.24), (33, 0.30), (34.8, 0.72), (36.8, 0.80), (37, 0.42),
-            (45, 0.36), (53, 0.22), (59, 0.38), (63, 0.22), (91, 0.28), (107, 0.19),
+            (1, 0.19), (21, 0.22), (33, 0.28), (34.8, 0.72), (36.8, 0.80), (37, 0.38),
+            (45, 0.30), (53, 0.19), (59, 0.36), (63, 0.19), (83, 0.28), (95, 0.19),
+            (98.5, 0.48), (99, 0.26), (107, 0.19),
         ], 0.01),
 
         lane("stage-chromatic", "master", "stage", "chromatic", "Stage · RGB色差 Chromatic", 0.0, 0.03, [
-            (1, 0.0), (21, 0.08), (33, 0.25), (34.8, 0.82), (36.8, 0.90), (37, 0.45),
-            (45, 0.55), (53, 0.10), (59, 0.42), (63, 0.08), (91, 0.14), (111, 0.02),
+            (1, 0.0), (21, 0.04), (33, 0.25), (34.8, 0.82), (36.8, 0.90), (37, 0.38),
+            (45, 0.42), (53, 0.0), (59, 0.38), (63, 0.0), (83, 0.14), (95, 0.0),
+            (98.8, 0.50), (99, 0.12), (107, 0.0),
         ], 0.001),
 
         lane("stage-flash", "master", "stage", "invertFlash", "Stage · 闪白反相 Flash", 0.0, 1.0, [
             (1, 0.0), (36.2, 0.0), (36.85, 0.88), (37.15, 0.0),
-            (90.5, 0.0), (90.95, 0.55), (91.2, 0.0), (114, 0.0),
+            (98.6, 0.0), (98.95, 0.65), (99.18, 0.0), (114, 0.0),
         ], 0.01),
     ]
 
