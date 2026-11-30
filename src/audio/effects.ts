@@ -10,7 +10,8 @@ import {FaustMonoDspGenerator,type FaustDspFactory,type FaustMonoAudioWorkletNod
 import compressor from '../../patches/effects/compressor.dsp?raw';
 import delay from '../../patches/effects/delay.dsp?raw';
 import reverb from '../../patches/effects/reverb.dsp?raw';
-export const effectSources={compressor,delay,reverb,eq,filter,saturator,chorus,utility,custom:'process = _,_;'};
+import granular from '../../patches/effects/granular.dsp?raw';
+export const effectSources={compressor,delay,reverb,eq,filter,saturator,chorus,utility,granular,custom:'process = _,_;'};
 export type EffectKind=keyof typeof effectSources;
 export type ReturnKind='delay'|'reverb';
 export type ChannelTarget=number|ReturnKind|'master';
@@ -30,9 +31,13 @@ export class EffectsRack {
  tracks:TrackRack[]=[];returns={} as Record<ReturnKind,ReturnBus>;
  private disposed=false;
  private cache=new Map<string,FaustDspFactory>();
+ private bandFreq:Uint8Array<ArrayBuffer>|null=null;
+ private bandTime:Float32Array<ArrayBuffer>|null=null;
+ private lowAvg=0;
+ private kickEnv=0;
  constructor(private context:AudioContext,private compile:(code:string)=>Promise<FaustDspFactory>,private destination:AudioNode,private onError:(message:string)=>void){}
  private bus(destination:AudioNode):ReturnBus {const input=this.context.createGain(),output=this.context.createGain(),gain=this.context.createGain(),analyser=this.context.createAnalyser();analyser.fftSize=256;input.connect(output);output.connect(gain).connect(analyser).connect(destination);return {input,output,effects:[],gain,analyser,level:1,muted:false};}
- async initialize(){try{this.master=this.bus(this.destination);for(const kind of ['delay','reverb'] as const){const bus=this.bus(this.master.input);this.returns[kind]=bus;bus.effects.push(await this.create(kind,true));this.wire(bus);this.setReturn(kind,.65,false);}}catch(e){this.dispose();throw e;}}
+ async initialize(){try{this.master=this.bus(this.destination);this.master.analyser.fftSize=512;this.master.analyser.smoothingTimeConstant=0.72;for(const kind of ['delay','reverb'] as const){const bus=this.bus(this.master.input);this.returns[kind]=bus;bus.effects.push(await this.create(kind,true));this.wire(bus);this.setReturn(kind,.65,false);}}catch(e){this.dispose();throw e;}}
  chain(target:ChannelTarget):EffectChain {const c=typeof target==='number'?this.tracks[target]:target==='master'?this.master:this.returns[target];if(!c)throw Error('Channel not initialized');return c;}
  async create(kind:EffectKind,wetOnly=false,code=effectSources[kind]):Promise<EffectDevice>{
   let factory=this.cache.get(code);if(!factory){factory=await this.compile(code);this.cache.set(code,factory);}
@@ -115,7 +120,30 @@ export class EffectsRack {
  retime(){for(const e of this.devices()){e.node.stop();e.node.start();}}
  tempo(bpm:number,time:number){for(const e of this.devices()){const c=e.controls.find(c=>c.label==='BPM');if(c)e.node.setParamValue(c.address,Math.max(c.min,Math.min(c.max,bpm)),time);}}
  reset(){for(const e of this.devices()){e.node.stop();e.node.instanceClear();for(const c of e.controls){e.node.parameters.get(c.address)?.cancelScheduledValues(this.context.currentTime);e.node.setParamValue(c.address,e.values[c.address]);}e.node.start();}}
- meter(kind:ReturnKind|'master'){const r=kind==='master'?this.master:this.returns[kind];if(!r)return 0;const samples=new Float32Array(256);r.analyser.getFloatTimeDomainData(samples);return Math.sqrt(samples.reduce((s,x)=>s+x*x,0)/256);}
+ meter(kind:ReturnKind|'master'){const r=kind==='master'?this.master:this.returns[kind];if(!r)return 0;const n=r.analyser.fftSize,samples=new Float32Array(n);r.analyser.getFloatTimeDomainData(samples);return Math.sqrt(samples.reduce((s,x)=>s+x*x,0)/n);}
+ analyzeMasterBands():{low:number;mid:number;high:number;rms:number;kick:number}{
+  const m=this.master;
+  if(!m)return {low:0,mid:0,high:0,rms:0,kick:0};
+  const analyser=m.analyser,bins=analyser.frequencyBinCount,n=analyser.fftSize;
+  if(!this.bandFreq||this.bandFreq.length!==bins)this.bandFreq=new Uint8Array(new ArrayBuffer(bins));
+  if(!this.bandTime||this.bandTime.length!==n)this.bandTime=new Float32Array(new ArrayBuffer(n*4));
+  analyser.getByteFrequencyData(this.bandFreq);
+  analyser.getFloatTimeDomainData(this.bandTime);
+  const sr=this.context.sampleRate||48000,binHz=sr/n;
+  const lowEnd=Math.min(bins-1,Math.max(2,Math.round(250/binHz)));
+  const midEnd=Math.min(bins-1,Math.max(lowEnd+1,Math.round(2500/binHz)));
+  const highEnd=Math.min(bins-1,Math.max(midEnd+1,Math.round(14000/binHz)));
+  const avg=(start:number,end:number)=>{let sum=0,count=0;for(let i=start;i<=end;i++){sum+=this.bandFreq![i];count++;}return count?Math.min(1,Math.max(0,sum/(count*255))):0;};
+  const low=avg(0,lowEnd),mid=avg(lowEnd+1,midEnd),high=avg(midEnd+1,highEnd);
+  let sq=0;for(let i=0;i<n;i++)sq+=this.bandTime[i]*this.bandTime[i];
+  const rms=Math.min(1,Math.max(0,Math.sqrt(sq/n)*2.5));
+  this.lowAvg=this.lowAvg*0.88+low*0.12;
+  const transient=Math.max(0,low-this.lowAvg*0.85)*2.4;
+  const targetKick=low<0.005?0:Math.min(1,Math.max(low*0.65,transient));
+  this.kickEnv=targetKick>this.kickEnv?targetKick:this.kickEnv*0.82;
+  const kick=this.kickEnv<0.002?0:Math.min(1,this.kickEnv);
+  return {low,mid,high,rms,kick};
+ }
  private destroyDevice(e:EffectDevice){e.input.disconnect();e.node.disconnect();e.node.destroy();e.dry.disconnect();e.wet.disconnect();e.output.disconnect();}
  dispose(){this.disposed=true;for(const t of this.tracks){t.input.disconnect();t.output.disconnect();Object.values(t.sends).forEach(n=>n.disconnect());t.effects.forEach(e=>this.destroyDevice(e));}for(const r of [...Object.values(this.returns),...(this.master?[this.master]:[])]){r.input.disconnect();r.output.disconnect();r.effects.forEach(e=>this.destroyDevice(e));r.gain.disconnect();r.analyser.disconnect();}this.master=null;this.tracks=[];this.returns={} as Record<ReturnKind,ReturnBus>;}
 }

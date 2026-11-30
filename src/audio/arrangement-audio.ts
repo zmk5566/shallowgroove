@@ -43,16 +43,18 @@ export class ArrangementAudio {
    for(const c of this.placements){
     const begin=Math.max(c.time,a,cycle===0?offset:0),end=Math.min(b,c.time+c.duration);
     if(end<=begin||base+begin>=horizon||(this.until&&base+begin<this.until))continue;
-    const when=Math.max(from,base+begin),skip=when-base-c.time;
-    if(when>=base+end)continue;
+    const when=Math.max(from,base+begin),skip=Math.max(0,when-base-c.time);
+    const startOffset=Math.max(0,c.offset+skip),playDur=base+end-when;
+    if(playDur<=0)continue;
     const asset=p.audioAssets?.[c.assetId],buffer=asset&&this.buffers.get(asset);
     if(!buffer)continue;
-    const source=ctx.createBufferSource();source.buffer=buffer;source.connect(input(c.track));this.sources.add(source);
+    const source=ctx.createBufferSource();source.buffer=buffer;source.connect(input(c.track));
     source.onended=()=>{source.disconnect();this.sources.delete(source);};
-    source.start(when,c.offset+skip,base+end-when);
+    source.start(when,startOffset,playDur);
+    this.sources.add(source);
    }
   }
   this.until=horizon;
  }
- stop(){this.until=0;for(const s of this.sources){s.stop();s.disconnect();}this.sources.clear();}
+ stop(){this.until=0;for(const s of this.sources){try{s.stop();}catch{}s.disconnect();}this.sources.clear();}
 }

@@ -62,7 +62,7 @@ export function useHexblocks(onControl:(command:MusicCommand)=>Promise<unknown>,
   ws.onclose=()=>{live.current={connected:false,active:false,connectors:[],error:'Disconnected; reconnecting…'};syncKeys();if(!cancelled)timer=setTimeout(connect,1500);};ws.onerror=()=>ws.close();
  }catch(e){live.current={connected:false,active:false,connectors:[],error:String(e)};if(!cancelled)timer=setTimeout(connect,2000);}};void connect();const render=setInterval(()=>setView(live.current),100);return()=>{cancelled=true;clearTimeout(timer);clearInterval(render);socket.current?.close();};},[]);
  const send=(message:unknown)=>{if(socket.current?.readyState===WebSocket.OPEN)socket.current.send(JSON.stringify(message));};
- return {...view,config,live,claim:()=>send({type:'claim'}),subscribe:(connectorId:string,uid:string,channel:number)=>send({type:'subscribe',connectorId,uid,channel})};
+ return {...view,config,live,send,claim:()=>send({type:'claim'}),subscribe:(connectorId:string,uid:string,channel:number)=>send({type:'subscribe',connectorId,uid,channel})};
 }
 
 export const hexMidiId=(connector:string,uid:string)=>`hex25:${connector}:${uid}`;

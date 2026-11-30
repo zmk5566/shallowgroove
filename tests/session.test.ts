@@ -20,7 +20,7 @@ test('factory effects keep their editable DSP and preset values when a project i
    session.chains[2].push({id:crypto.randomUUID(),kind,code,bypassed:false,values:{...preset.values}});
   }
  }
- assert.equal(session.chains[2].length,24);
+ assert.equal(session.chains[2].length,27);
  assert.deepEqual(parseFile(JSON.stringify(packFile(session))).session,session);
 });
 

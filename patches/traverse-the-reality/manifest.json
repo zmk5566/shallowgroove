@@ -1,0 +1,1186 @@
+{
+  "schema": "shallowgroove-patch-bank-v1",
+  "project_id": "TraverseTheReality",
+  "sources": [
+    {
+      "id": "cyhulu-acousmatic-v3",
+      "url": "https://shallowgroove.local/cyhulu/acousmatic-mist-v3",
+      "scope": "9-track Sakamoto / Alva Noto x OPN / Arca electroacoustic masterwork in G# minor / B major pentatonic (+15c Hulusi tuning)"
+    },
+    {
+      "id": "antiphony-v3",
+      "url": "https://shallowgroove.local/cyhulu/antiphony",
+      "scope": "Real Hulusi vs MIDI respondent (pYIN transcription -> MIDI effects), 3/4 plaza waltz as data; Alva Noto / Ikeda / OPN"
+    }
+  ],
+  "patches": [
+    {
+      "id": "mist-glass-drone",
+      "track_id": "mist-drone",
+      "midi_channel": 1,
+      "file": "mist-glass-drone.dsp",
+      "name": {
+        "zh-CN": "OPN 共振峰云",
+        "en": "OPN Glass Formant Cloud"
+      },
+      "description": {
+        "zh-CN": "对齐原声葫芦丝 +15 音分律制的双共振峰玻璃人声云，缓慢立体声漂移与气声光晕。",
+        "en": "Dual-formant harmonic cloud tuned +15c to lock organically with the real B-major/G#m Hulusi."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "cyhulu-acousmatic-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "air",
+          "faust_label": "Air",
+          "name": {
+            "zh-CN": "空气感",
+            "en": "Air"
+          },
+          "description": {
+            "zh-CN": "空气感控制",
+            "en": "Noise component mix"
+          },
+          "default": 0.28,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "formant",
+          "faust_label": "Formant",
+          "name": {
+            "zh-CN": "共振峰",
+            "en": "Formant"
+          },
+          "description": {
+            "zh-CN": "共振峰控制",
+            "en": "Resonant center of the filtered air column"
+          },
+          "default": 0.42,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "shimmer",
+          "faust_label": "Shimmer",
+          "name": {
+            "zh-CN": "微光泛音",
+            "en": "Shimmer"
+          },
+          "description": {
+            "zh-CN": "微光泛音控制",
+            "en": "Harmonic shimmer depth"
+          },
+          "default": 0.38,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "89576b7184787a9becaecc03f20eba6f6e9b3d51148062a9553f6127f057ee3f"
+    },
+    {
+      "id": "mist-felt-epiano",
+      "track_id": "mist-felt-epiano",
+      "midi_channel": 2,
+      "file": "mist-felt-epiano.dsp",
+      "name": {
+        "zh-CN": "坂本毛毡钢琴",
+        "en": "Sakamoto Felt Upright"
+      },
+      "description": {
+        "zh-CN": "带真实毛毡锤击瞬态与木腔共振的立式钢琴，微调 +15 音分与原声葫芦丝无缝融合。",
+        "en": "Intimate dampened felt upright piano with hammer thud and wooden cabinet resonance."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "cyhulu-acousmatic-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "felt",
+          "faust_label": "Felt",
+          "name": {
+            "zh-CN": "毛毡触键",
+            "en": "Felt"
+          },
+          "description": {
+            "zh-CN": "毛毡触键控制",
+            "en": "Muted felt hammer transient"
+          },
+          "default": 0.68,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "release",
+          "faust_label": "Release",
+          "name": {
+            "zh-CN": "释音",
+            "en": "Release"
+          },
+          "description": {
+            "zh-CN": "释音控制",
+            "en": "Amplitude release time"
+          },
+          "default": 1.6,
+          "min": 0.2,
+          "max": 4.5,
+          "step": 0.01,
+          "unit": "linear"
+        },
+        {
+          "id": "tone",
+          "faust_label": "Tone",
+          "name": {
+            "zh-CN": "音色",
+            "en": "Tone"
+          },
+          "description": {
+            "zh-CN": "音色控制",
+            "en": "Tonal brightness balance"
+          },
+          "default": 0.48,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "bd5b6fac2a088de09dce1fe2932902bc92692332e615e05799086782032267f2"
+    },
+    {
+      "id": "mist-organic-perc",
+      "track_id": "mist-perc",
+      "midi_channel": 10,
+      "file": "mist-organic-perc.dsp",
+      "name": {
+        "zh-CN": "Alva 微脉冲",
+        "en": "Alva Noto Micro-Pulse"
+      },
+      "description": {
+        "zh-CN": "48Hz 纯净正弦低频脉冲、高频正弦点击与静电微粒构筑的极简建筑感节拍。",
+        "en": "Architectural 48Hz sine sub-thumps, precision sine-clicks, vinyl static grains, and tuned modal wood."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "cyhulu-acousmatic-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "air",
+          "faust_label": "Air",
+          "name": {
+            "zh-CN": "空气感",
+            "en": "Air"
+          },
+          "description": {
+            "zh-CN": "空气感控制",
+            "en": "Noise component mix"
+          },
+          "default": 0.45,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "bamboo",
+          "faust_label": "Bamboo",
+          "name": {
+            "zh-CN": "竹鸣共振",
+            "en": "Bamboo"
+          },
+          "description": {
+            "zh-CN": "竹鸣共振控制",
+            "en": "Hollow bamboo modal resonance"
+          },
+          "default": 0.5,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "click",
+          "faust_label": "Click",
+          "name": {
+            "zh-CN": "起音颗粒",
+            "en": "Click"
+          },
+          "description": {
+            "zh-CN": "起音颗粒控制",
+            "en": "Attack noise amount"
+          },
+          "default": 0.55,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "605a53ff0c00bc2f17c578906edc32fbc0f1535ed1452ade64b2c2f63e621b9c"
+    },
+    {
+      "id": "mist-breath-reed",
+      "track_id": "mist-reed",
+      "midi_channel": 4,
+      "file": "mist-breath-reed.dsp",
+      "name": {
+        "zh-CN": "深海模拟低频",
+        "en": "Warm Sub-Resonance Anchor"
+      },
+      "description": {
+        "zh-CN": "温润正弦基频与折叠三角波低通共鸣，沉稳托起 G#1 / E1 / B1 / F#1 低音根基。",
+        "en": "Warm folded sub-bass anchoring G#1 / E1 / B1 / F#1 fundamentals."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "cyhulu-acousmatic-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "cutoff",
+          "faust_label": "Cutoff",
+          "name": {
+            "zh-CN": "截止频率",
+            "en": "Cutoff"
+          },
+          "description": {
+            "zh-CN": "截止频率控制",
+            "en": "Low-pass cutoff"
+          },
+          "default": 220,
+          "min": 70,
+          "max": 1800,
+          "step": 1,
+          "unit": "Hz"
+        },
+        {
+          "id": "warmth",
+          "faust_label": "Warmth",
+          "name": {
+            "zh-CN": "温暖度",
+            "en": "Warmth"
+          },
+          "description": {
+            "zh-CN": "温暖度控制",
+            "en": "Upper harmonic level"
+          },
+          "default": 0.42,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "30f670728d3468d8a39beb7eec769d99a09ff3df0d4506d495ea183dad3970e2"
+    },
+    {
+      "id": "mist-bell-pluck",
+      "track_id": "mist-bell-pluck",
+      "midi_channel": 6,
+      "file": "mist-bell-pluck.dsp",
+      "name": {
+        "zh-CN": "玻璃谐波点描",
+        "en": "Glass Harmonic Pluck"
+      },
+      "description": {
+        "zh-CN": "坂本龙一/OPN 风格晶体玻璃竖琴微粒拨弦，在段落转折与高潮点亮高频星尘。",
+        "en": "Crystalline modal glass-harp plucks tuned +15c for delicate high-register pointillism."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "cyhulu-acousmatic-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "decay",
+          "faust_label": "Decay",
+          "name": {
+            "zh-CN": "衰减",
+            "en": "Decay"
+          },
+          "description": {
+            "zh-CN": "衰减控制",
+            "en": "Envelope decay time"
+          },
+          "default": 1.2,
+          "min": 0.15,
+          "max": 3.5,
+          "step": 0.01,
+          "unit": "linear"
+        },
+        {
+          "id": "shimmer",
+          "faust_label": "Shimmer",
+          "name": {
+            "zh-CN": "微光泛音",
+            "en": "Shimmer"
+          },
+          "description": {
+            "zh-CN": "微光泛音控制",
+            "en": "Harmonic shimmer depth"
+          },
+          "default": 0.55,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "62bb0ee0fd8b1004d141f09919a272c587200be215838ceac6270b284a6eccc0"
+    },
+    {
+      "id": "mist-bowed-cello",
+      "track_id": "mist-bowed-cello",
+      "midi_channel": 7,
+      "file": "mist-bowed-cello.dsp",
+      "name": {
+        "zh-CN": "低音擦弦共鸣",
+        "en": "Bowed Cello Swell"
+      },
+      "description": {
+        "zh-CN": "带松香擦弦气声与三段木腔共振峰的低音大提琴，在第 9–24 小节推进情绪张力。",
+        "en": "Melancholic bowed cello with rosin friction and wooden body formants."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "cyhulu-acousmatic-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "air",
+          "faust_label": "Air",
+          "name": {
+            "zh-CN": "空气感",
+            "en": "Air"
+          },
+          "description": {
+            "zh-CN": "空气感控制",
+            "en": "Noise component mix"
+          },
+          "default": 0.3,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "vibrato",
+          "faust_label": "Vibrato",
+          "name": {
+            "zh-CN": "颤音",
+            "en": "Vibrato"
+          },
+          "description": {
+            "zh-CN": "颤音控制",
+            "en": "Vibrato depth"
+          },
+          "default": 0.28,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "warmth",
+          "faust_label": "Warmth",
+          "name": {
+            "zh-CN": "温暖度",
+            "en": "Warmth"
+          },
+          "description": {
+            "zh-CN": "温暖度控制",
+            "en": "Upper harmonic level"
+          },
+          "default": 0.52,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "7499114faeb759dfccefd07c6694af8d0684a8261baf8202d664be3731a19eaf"
+    },
+    {
+      "id": "mist-fx-transitions",
+      "track_id": "mist-fx-transitions",
+      "midi_channel": 8,
+      "file": "mist-fx-transitions.dsp",
+      "name": {
+        "zh-CN": "幻听过门声效",
+        "en": "Acousmatic FX & Risers"
+      },
+      "description": {
+        "zh-CN": "专职段落过门与微观 Cue：电影感低频下潜冲击、滤波气流吸气、B5 玻璃泛音叮鸣、数据静电颤动与呼气消散。",
+        "en": "Dedicated transition engine: sub-drop impacts, filtered air risers, B5 glass pings, micro-glitch flutters, and air exhales."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "cyhulu-acousmatic-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "air",
+          "faust_label": "Air",
+          "name": {
+            "zh-CN": "空气感",
+            "en": "Air"
+          },
+          "description": {
+            "zh-CN": "空气感控制",
+            "en": "Noise component mix"
+          },
+          "default": 0.62,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "shimmer",
+          "faust_label": "Shimmer",
+          "name": {
+            "zh-CN": "微光泛音",
+            "en": "Shimmer"
+          },
+          "description": {
+            "zh-CN": "微光泛音控制",
+            "en": "Harmonic shimmer depth"
+          },
+          "default": 0.58,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "31fbba1008a7f89b160308e6304585409a88d7157f13fb9402d46a738a2822e2"
+    },
+    {
+      "id": "ap-sine-blip",
+      "track_id": "ap-sine",
+      "midi_channel": 1,
+      "file": "ap-sine-blip.dsp",
+      "name": {
+        "zh-CN": "机器聆听 · 正弦点",
+        "en": "Alva Sine Blip"
+      },
+      "description": {
+        "zh-CN": "按音高散布在声场里的正弦点，记录原声的每一个音。",
+        "en": "Pitch-scattered sine dots registering each Hulusi note."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "antiphony-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "click",
+          "faust_label": "Click",
+          "name": {
+            "zh-CN": "起音颗粒",
+            "en": "Click"
+          },
+          "description": {
+            "zh-CN": "起音颗粒控制",
+            "en": "Attack noise amount"
+          },
+          "default": 0.25,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "decay",
+          "faust_label": "Decay",
+          "name": {
+            "zh-CN": "衰减",
+            "en": "Decay"
+          },
+          "description": {
+            "zh-CN": "衰减控制",
+            "en": "Envelope decay time"
+          },
+          "default": 0.07,
+          "min": 0.005,
+          "max": 0.8,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "7ac0204b4edc72a150650a4e03eabdf286201ea6b72ff3972ba699e6a75fc1c4"
+    },
+    {
+      "id": "ap-fm-reply",
+      "track_id": "ap-fm",
+      "midi_channel": 2,
+      "file": "ap-fm-reply.dsp",
+      "name": {
+        "zh-CN": "MIDI 回应 · FM",
+        "en": "FM Reply Voice"
+      },
+      "description": {
+        "zh-CN": "冷的二算子 FM，硬起音，可降采样/降位深，故意不去模仿竹管。",
+        "en": "Cold 2-op FM with hard onset and Crush; deliberately not bamboo."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "antiphony-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "crush",
+          "faust_label": "Crush",
+          "name": {
+            "zh-CN": "Crush",
+            "en": "Crush"
+          },
+          "description": {
+            "zh-CN": "Crush控制",
+            "en": "Crush"
+          },
+          "default": 0.2,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "index",
+          "faust_label": "Index",
+          "name": {
+            "zh-CN": "Index",
+            "en": "Index"
+          },
+          "description": {
+            "zh-CN": "Index控制",
+            "en": "Index"
+          },
+          "default": 2.4,
+          "min": 0,
+          "max": 8,
+          "step": 0.01,
+          "unit": "linear"
+        },
+        {
+          "id": "ratio",
+          "faust_label": "Ratio",
+          "name": {
+            "zh-CN": "Ratio",
+            "en": "Ratio"
+          },
+          "description": {
+            "zh-CN": "Ratio控制",
+            "en": "Ratio"
+          },
+          "default": 2,
+          "min": 0.5,
+          "max": 7,
+          "step": 0.5,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "70436f7c32c2b89f530054bc8e52c9aebffd7e82035a5dabfefe2397af5a06df"
+    },
+    {
+      "id": "ap-fm-echo",
+      "track_id": "ap-echo",
+      "midi_channel": 3,
+      "file": "ap-fm-echo.dsp",
+      "name": {
+        "zh-CN": "回声复制 · 玻璃 FM",
+        "en": "FM Echo Ghost"
+      },
+      "description": {
+        "zh-CN": "3.5:1 玻璃质 FM，承载 Note Echo 的复制音。",
+        "en": "Glassy 3.5:1 FM carrying the note-echo copies."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "antiphony-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "index",
+          "faust_label": "Index",
+          "name": {
+            "zh-CN": "Index",
+            "en": "Index"
+          },
+          "description": {
+            "zh-CN": "Index控制",
+            "en": "Index"
+          },
+          "default": 1.6,
+          "min": 0,
+          "max": 6,
+          "step": 0.01,
+          "unit": "linear"
+        },
+        {
+          "id": "tone",
+          "faust_label": "Tone",
+          "name": {
+            "zh-CN": "音色",
+            "en": "Tone"
+          },
+          "description": {
+            "zh-CN": "音色控制",
+            "en": "Tonal brightness balance"
+          },
+          "default": 0.45,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "1d1b18fe61f631cb04afe71ff7f425600e21dab507d172560927bb90d3210024"
+    },
+    {
+      "id": "ap-ikeda-kit",
+      "track_id": "ap-kit",
+      "midi_channel": 10,
+      "file": "ap-ikeda-kit.dsp",
+      "name": {
+        "zh-CN": "嘭恰恰数据鼓",
+        "en": "Ikeda Waltz Kit"
+      },
+      "description": {
+        "zh-CN": "正弦低频‘嘭’、高频正弦‘恰’、方波数据蜂鸣、噪声脆响与门控故障。",
+        "en": "Sine boom, high sine ticks, square data beep, noise snap, gated glitch."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "antiphony-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "air",
+          "faust_label": "Air",
+          "name": {
+            "zh-CN": "空气感",
+            "en": "Air"
+          },
+          "description": {
+            "zh-CN": "空气感控制",
+            "en": "Noise component mix"
+          },
+          "default": 0.6,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "boom",
+          "faust_label": "Boom",
+          "name": {
+            "zh-CN": "Boom",
+            "en": "Boom"
+          },
+          "description": {
+            "zh-CN": "Boom控制",
+            "en": "Boom"
+          },
+          "default": 0.7,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "6a657cd4d01813bc3fccad9d7b0a6df7516b320462162b8a17e8100785b72888"
+    },
+    {
+      "id": "ap-sine-sub",
+      "track_id": "ap-sub",
+      "midi_channel": 4,
+      "file": "ap-sine-sub.dsp",
+      "name": {
+        "zh-CN": "正弦低音",
+        "en": "Sine Sub"
+      },
+      "description": {
+        "zh-CN": "带轻微饱和的纯正弦低音。",
+        "en": "Pure sine sub with gentle drive."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "antiphony-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "drive",
+          "faust_label": "Drive",
+          "name": {
+            "zh-CN": "Drive",
+            "en": "Drive"
+          },
+          "description": {
+            "zh-CN": "Drive控制",
+            "en": "Drive"
+          },
+          "default": 0.35,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "9093bc85e777c133b71390b4eab6e5cf66835f30b07e18e8876113f5b2e1aabb"
+    },
+    {
+      "id": "ap-tape-room",
+      "track_id": "ap-tape",
+      "midi_channel": 5,
+      "file": "ap-tape-room.dsp",
+      "name": {
+        "zh-CN": "磁带房间",
+        "en": "Tape Room Bed"
+      },
+      "description": {
+        "zh-CN": "去相关磁带底噪、稀疏爆裂与暗房间声。",
+        "en": "Decorrelated hiss, sparse crackle, dark room tone."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "antiphony-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "crackle",
+          "faust_label": "Crackle",
+          "name": {
+            "zh-CN": "Crackle",
+            "en": "Crackle"
+          },
+          "description": {
+            "zh-CN": "Crackle控制",
+            "en": "Crackle"
+          },
+          "default": 0.3,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "hiss",
+          "faust_label": "Hiss",
+          "name": {
+            "zh-CN": "Hiss",
+            "en": "Hiss"
+          },
+          "description": {
+            "zh-CN": "Hiss控制",
+            "en": "Hiss"
+          },
+          "default": 0.4,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "dd9a36b87303d82086ae394c4091027302a69c9cbd28faaf0b03e8c942884761"
+    },
+    {
+      "id": "ap-drill-kit",
+      "track_id": "ap-drums",
+      "midi_channel": 11,
+      "file": "ap-drill-kit.dsp",
+      "name": {
+        "zh-CN": "鼓机 · Drill Machine",
+        "en": "Drill Machine Kit"
+      },
+      "description": {
+        "zh-CN": "808 底鼓、909 军鼓、拍手、牛铃、金属镲与可变音高军鼓滚奏。",
+        "en": "808 kick, 909 snare, clap, cowbell, metallic hats and pitched snare rolls."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "antiphony-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "decay",
+          "faust_label": "Decay",
+          "name": {
+            "zh-CN": "衰减",
+            "en": "Decay"
+          },
+          "description": {
+            "zh-CN": "衰减控制",
+            "en": "Envelope decay time"
+          },
+          "default": 0.5,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "drive",
+          "faust_label": "Drive",
+          "name": {
+            "zh-CN": "Drive",
+            "en": "Drive"
+          },
+          "description": {
+            "zh-CN": "Drive控制",
+            "en": "Drive"
+          },
+          "default": 0.35,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "tune",
+          "faust_label": "Tune",
+          "name": {
+            "zh-CN": "Tune",
+            "en": "Tune"
+          },
+          "description": {
+            "zh-CN": "Tune控制",
+            "en": "Tune"
+          },
+          "default": 0.5,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "de37f851c305a22ad3abba227e3b4bc25df872d95713b5fb29e96cacb4af4ce7"
+    },
+    {
+      "id": "ap-acid-line",
+      "track_id": "ap-acid",
+      "midi_channel": 7,
+      "file": "ap-acid-line.dsp",
+      "name": {
+        "zh-CN": "酸性贝斯",
+        "en": "Acid Line"
+      },
+      "description": {
+        "zh-CN": "303 式锯齿波共振低通，重音包络。",
+        "en": "303-style resonant saw line with accent envelope."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "antiphony-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "cutoff",
+          "faust_label": "Cutoff",
+          "name": {
+            "zh-CN": "截止频率",
+            "en": "Cutoff"
+          },
+          "description": {
+            "zh-CN": "截止频率控制",
+            "en": "Low-pass cutoff"
+          },
+          "default": 500,
+          "min": 80,
+          "max": 4000,
+          "step": 1,
+          "unit": "Hz"
+        },
+        {
+          "id": "drive",
+          "faust_label": "Drive",
+          "name": {
+            "zh-CN": "Drive",
+            "en": "Drive"
+          },
+          "description": {
+            "zh-CN": "Drive控制",
+            "en": "Drive"
+          },
+          "default": 0.4,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "envmod",
+          "faust_label": "EnvMod",
+          "name": {
+            "zh-CN": "EnvMod",
+            "en": "EnvMod"
+          },
+          "description": {
+            "zh-CN": "EnvMod控制",
+            "en": "EnvMod"
+          },
+          "default": 0.6,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "resonance",
+          "faust_label": "Resonance",
+          "name": {
+            "zh-CN": "Resonance",
+            "en": "Resonance"
+          },
+          "description": {
+            "zh-CN": "Resonance控制",
+            "en": "Resonance"
+          },
+          "default": 0.78,
+          "min": 0,
+          "max": 0.95,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "fbfb5d0c895852d270f243b64220de63418ca8adb0ad56d17d41430c7a31b1d1"
+    },
+    {
+      "id": "ap-eplug-lead",
+      "track_id": "ap-eplug",
+      "midi_channel": 8,
+      "file": "ap-eplug-lead.dsp",
+      "name": {
+        "zh-CN": "电子塞 · CyHulu 主奏",
+        "en": "CyHulu E-Plug Lead"
+      },
+      "description": {
+        "zh-CN": "现场电子塞演奏的音色：Breath 控制电平、滤波与气声。",
+        "en": "Live e-plug voice: Breath drives level, filter and air."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "antiphony-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "breath",
+          "faust_label": "Breath",
+          "name": {
+            "zh-CN": "气声",
+            "en": "Breath"
+          },
+          "description": {
+            "zh-CN": "气声控制",
+            "en": "Breath noise level"
+          },
+          "default": 0.75,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "detune",
+          "faust_label": "Detune",
+          "name": {
+            "zh-CN": "失谐",
+            "en": "Detune"
+          },
+          "description": {
+            "zh-CN": "失谐控制",
+            "en": "Oscillator detuning"
+          },
+          "default": 0.35,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "tone",
+          "faust_label": "Tone",
+          "name": {
+            "zh-CN": "音色",
+            "en": "Tone"
+          },
+          "description": {
+            "zh-CN": "音色控制",
+            "en": "Tonal brightness balance"
+          },
+          "default": 0.55,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "16e671deb2e701db5a626b68cc196c089558a61a66a607587f99004f97fea9fe"
+    },
+    {
+      "id": "ap-lyric-strings",
+      "track_id": "ap-strings",
+      "midi_channel": 9,
+      "file": "ap-lyric-strings.dsp",
+      "name": {
+        "zh-CN": "抒情弦乐",
+        "en": "Lyric Strings"
+      },
+      "description": {
+        "zh-CN": "三组失谐锯齿波弦乐，慢起音与独立颤音。",
+        "en": "Detuned saw string ensemble with slow attack."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "antiphony-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "tone",
+          "faust_label": "Tone",
+          "name": {
+            "zh-CN": "音色",
+            "en": "Tone"
+          },
+          "description": {
+            "zh-CN": "音色控制",
+            "en": "Tonal brightness balance"
+          },
+          "default": 0.45,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "b9e9cffffa8ffa4d43fd8184ca5b0fffbc68e637e8bf950d93cd57cbbd123585"
+    },
+    {
+      "id": "ap-kawaii-chip",
+      "track_id": "ap-kawaii",
+      "midi_channel": 12,
+      "file": "ap-kawaii-chip.dsp",
+      "name": {
+        "zh-CN": "卡哇伊八音盒晶片",
+        "en": "Kawaii Chip Bell"
+      },
+      "description": {
+        "zh-CN": "ACG 卡哇伊角色专属：25% 方波晶片与八音盒闪光铃音。",
+        "en": "Sparkling ACG kawaii chiptune pulse + music-box chime."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "antiphony-v7-musicking"
+      ],
+      "mix_gain": 1,
+      "pan": 0.52,
+      "parameters": [
+        {
+          "id": "sparkle",
+          "faust_label": "Sparkle",
+          "name": {
+            "zh-CN": "Sparkle",
+            "en": "Sparkle"
+          },
+          "description": {
+            "zh-CN": "Sparkle控制",
+            "en": "Sparkle"
+          },
+          "default": 0.65,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "db229519291bbf47d6a0297525600028d1edd9f02f7d433f5a2b4f5ed1b24818"
+    },
+    {
+      "id": "ap-furry-bounce",
+      "track_id": "ap-furry",
+      "midi_channel": 13,
+      "file": "ap-furry-bounce.dsp",
+      "name": {
+        "zh-CN": "福瑞弹跳拨弦",
+        "en": "Furry Bounce Pluck"
+      },
+      "description": {
+        "zh-CN": "福瑞毛绒角色专属：Q弹共振玩具合成器拨弦。",
+        "en": "Bouncy rubbery resonant toy-synth pluck for Furry character."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "antiphony-v7-musicking"
+      ],
+      "mix_gain": 1,
+      "pan": 0.28,
+      "parameters": [
+        {
+          "id": "bounce",
+          "faust_label": "Bounce",
+          "name": {
+            "zh-CN": "Bounce",
+            "en": "Bounce"
+          },
+          "description": {
+            "zh-CN": "Bounce控制",
+            "en": "Bounce"
+          },
+          "default": 0.6,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "b3b1df9a1df6ebc73aac0717e1d329aba5b181a85ba3663c89ce4da8da52a207"
+    }
+  ]
+}

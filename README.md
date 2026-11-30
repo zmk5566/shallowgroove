@@ -9,6 +9,8 @@ Inspired by the everything-is-a-plugin design of <a href="https://github.com/dee
 
 ![Korobeiniki playing in Arrangement view, with the mixer, device chain and piano roll below the timeline](media/arrangement.png)
 
+Control an arrangement from Codex or DeepSeek Harness over MCP, or use the headless CLI to edit audio and MIDI and export WAV. [Headless setup](headless/README.md)
+
 ### Compose and perform
 
 Record MIDI with a metronome and count-in, or draw notes and edit their velocity in the piano roll. In Session view, launch individual clips or a whole scene. Place the same clip at several points in an arrangement and edit the phrase once, or fork a variation for the next section.

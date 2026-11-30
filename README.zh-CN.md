@@ -9,6 +9,8 @@
 
 ![《Korobeiniki》的编曲界面，时间线下方依次是调音台、设备链和钢琴卷帘](media/arrangement.png)
 
+Codex 和 DeepSeek Harness 可以通过本地 MCP 编辑工程。也可以直接用 CLI 导入 WAV、剪辑、写 MIDI 和导出混音。[无界面模式与接入示例](headless/README.md)
+
 ### 编曲与现场演奏
 
 跟着节拍器和预备拍录 MIDI，也可以直接在钢琴卷帘里画音符、调力度。在现场视图里，可以触发单个 clip，也可以整行触发场景。编曲里重复出现的乐句可以引用同一个 clip，改一次即可同步；需要不同的结尾时，再从它分出一个变体。

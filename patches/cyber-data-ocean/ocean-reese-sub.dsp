@@ -1,0 +1,14 @@
+import("stdfaust.lib");
+declare name "Ocean Reese Sub";
+freq = hslider("freq",110,20,20000,1);
+gain = hslider("gain",0.5,0,1,0.001);
+gate = button("gate");
+cut = hslider("Cutoff[unit:Hz]",380,80,3200,1) : si.smoo;
+motion = hslider("Motion",0.35,0,1,0.001) : si.smoo;
+f = freq*1.008;
+spread = 0.001 + motion*(0.004+0.0015*os.osc(0.17));
+skin = (os.triangle(f*2*(1+spread))+os.triangle(f*2*(1-spread)))*0.5;
+fold = sin((1.5+motion*2.9)*skin) : fi.resonlp(cut,0.94,1);
+core = 0.73*os.osc(f)+0.33*fold;
+voice = ma.tanh(1.38*core)*gain*0.86*en.adsr(0.021,0.24,0.83,0.082,gate);
+process = voice <: _,_;

@@ -1,4 +1,5 @@
 import {withAudioExtent} from '../model/audio-clips.ts';
+import {sessionTiming} from './native-session';
 import {ArrangementAudio,arrangementDuration} from './arrangement-audio';
 import type {NativeOutput} from './native-output';
 import {NativePreview,nativePreset,nativeGraph,nativeBus,nativeChannel,busNames} from './native-preview';
@@ -182,6 +183,7 @@ export class AudioEngine {
   }else if(this.playing)this.scheduleAutomation();}
  automationOverrides=new Set<string>();
  private automated=new Map<AudioParam,number>();
+ private automationUntil=0;
  automationTarget(lane:Pick<AutomationLane,'trackId'|'device'|'address'>){
   if(isTempoTarget(lane))return {param:undefined,control:{address:'bpm',label:'BPM',min:20,max:300,step:.01,init:this.bpm},base:this.bpm,mapValue:(n:number)=>n};
   const index=this.project?.tracks.findIndex(t=>t.id===lane.trackId)??-1;
@@ -220,23 +222,61 @@ export class AudioEngine {
   this.native.send({op:'resumeParam',track:nativeChannel(this,lane.trackId),device:lane.device,address:lane.address});
  }
  resumeAutomation(id:string){this.automationOverrides.delete(id);const lane=this.project?.automation?.find(l=>l.id===id);
-  if(this.native&&lane&&!isTempoTarget(lane))this.resumeNativeLane(lane);if(this.project?.automation?.some(l=>l.id===id&&isTempoTarget(l)))this.setTempoProject(this.project);else if(this.playing)this.scheduleAutomation();}
+  if(this.native&&lane&&!isTempoTarget(lane)&&lane.device!=='stage')this.resumeNativeLane(lane);if(this.project?.automation?.some(l=>l.id===id&&isTempoTarget(l)))this.setTempoProject(this.project);else if(this.playing)this.scheduleAutomation();}
  automationDisplay(trackId:string,device:string,address:string,base:number){const hardware=this.hardwareValues.get(hardwareKey({trackId,device,address}));if(hardware)return hardware.value;const l=this.project?.automation?.find(l=>l.trackId===trackId&&l.device===device&&l.address===address);if(!this.playing||!l||l.mode==='off'||this.automationOverrides.has(l.id))return base;const n=normalizedValue(l,secondsToTick(this.timingProject??this.project!,this.position));return n===null?base:physicalValue(l,n);}
  validateNativeProject(project:Project){if(this.native&&project.tracks.length!==this.voices.length)throw Error('Track layout changed');}
  setAutomationProject(project:Project){this.validateNativeProject(project);this.releaseAutomation();if(JSON.stringify(project.automation?.filter(isTempoTarget))!==JSON.stringify(this.project?.automation?.filter(isTempoTarget)))this.setTempoProject(project);else{
    this.project=project;
    if(this.native)this.updateNativeSequence();else if(this.playing)this.scheduleAutomation();
   }}
- private scheduleAutomation(){
+ private scheduleAutomation(extend=false){
   if(this.native||!this.context||!this.project||!this.playing||!this.duration)return;
+  if(!this.project.automation?.length&&!this.automated.size)return;
   const now=this.context.currentTime,end=now+.25,active=new Set<AudioParam>();
-  for(const lane of this.project.automation??[]){if(lane.mode!=='read'||!lane.points.length||this.automationOverrides.has(lane.id)||this.hardwareValues.has(hardwareKey(lane)))continue;const t=this.automationTarget(lane);if(!t?.param)continue;const param=t.param;active.add(param);this.automated.set(param,t.base);param.cancelScheduledValues(now);
-   const elapsed=Math.max(0,now-this.startTime),firstCycle=this.cycleAt(elapsed),lastCycle=this.cycleAt(Math.max(0,end-this.startTime));
-   const times=new Set<number>([now,end]);for(let time=now+.01;time<end;time+=.01)times.add(time);
-   for(let c=firstCycle;c<=lastCycle;c++){for(const point of [...lane.points,...tempoMap(this.timingProject??this.project)]){const time=this.startTime+c*this.span+tickToSeconds(this.timingProject??this.project,point.tick);if(time>now&&time<end)times.add(time);}const boundary=this.startTime+c*this.span+this.loopEnd;if(boundary>now&&boundary<=end&&this.loop){times.add(Math.max(now,boundary-1/this.context.sampleRate));times.add(boundary);}}
+  const project=this.timingProject??this.project;
+  const timing=sessionTiming(project),tempo=tempoMap(project);
+  for(const lane of this.project.automation??[]){
+   if(lane.mode!=='read'||!lane.points.length||this.automationOverrides.has(lane.id)||this.hardwareValues.has(hardwareKey(lane)))continue;
+   const target=this.automationTarget(lane);
+   if(!target?.param)continue;
+   const param=target.param;
+   const append=extend&&this.automated.has(param)&&this.automationUntil>now;
+   const from=append?this.automationUntil:now;
+   active.add(param);
+   this.automated.set(param,target.base);
+   if(from>=end)continue;
+   if(!append)param.cancelScheduledValues(now);
+   const times=new Set<number>([end]);
+   if(!append)times.add(from);
+   for(let time=from+.01;time<end;time+=.01)times.add(time);
+   const firstCycle=this.cycleAt(Math.max(0,from-this.startTime)),lastCycle=this.cycleAt(Math.max(0,end-this.startTime));
+   for(let c=firstCycle;c<=lastCycle;c++){
+    const start=this.startTime+c*this.span;
+    for(const point of lane.points){
+     const time=start+timing.seconds(point.tick);
+     if(time>=end)break;
+     if(time>from)times.add(time);
+    }
+    for(const point of tempo){const time=start+point.seconds;if(time>from&&time<end)times.add(time);}
+    const boundary=start+this.loopEnd;
+    if(this.loop&&boundary>from&&boundary<=end){
+     const before=boundary-1/this.context.sampleRate;
+     if(before>from)times.add(before);
+     times.add(boundary);
+    }
+   }
    let previousCycle=firstCycle;
-   for(const time of [...times].sort((a,b)=>a-b)){const elapsed=Math.max(0,time-this.startTime),cycle=this.cycleAt(elapsed),seconds=this.songTime(elapsed),n=normalizedValue(lane,secondsToTick(this.timingProject??this.project,seconds))!;const value=t.mapValue(Math.max(t.control.min,Math.min(t.control.max,physicalValue(lane,n))));if(time===now||cycle!==previousCycle||lane.interpolation==='step')param.setValueAtTime(value,time);else if(lane.scale==='log'&&value>0)param.exponentialRampToValueAtTime(value,time);else param.linearRampToValueAtTime(value,time);previousCycle=cycle;}
+   for(const time of [...times].sort((a,b)=>a-b)){
+    const elapsed=Math.max(0,time-this.startTime),cycle=this.cycleAt(elapsed),seconds=this.songTime(elapsed);
+    const n=normalizedValue(lane,Math.min(project.timing.end_tick,timing.tick(seconds)))!;
+    const value=target.mapValue(Math.max(target.control.min,Math.min(target.control.max,physicalValue(lane,n))));
+    if(time===now||cycle!==previousCycle||lane.interpolation==='step')param.setValueAtTime(value,time);
+    else if(lane.scale==='log'&&value>0)param.exponentialRampToValueAtTime(value,time);
+    else param.linearRampToValueAtTime(value,time);
+    previousCycle=cycle;
+   }
   }
+  this.automationUntil=end;
   for(const [param,base] of this.automated)if(!active.has(param)){param.cancelScheduledValues(now);param.setValueAtTime(base,now);this.automated.delete(param);}
  }
 
@@ -744,7 +784,7 @@ export class AudioEngine {
   if(!this.playing)this.master?.gain.setTargetAtTime(1,this.context.currentTime,.005);
   this.voices[track].node.midiMessage(data);
  }
- private schedule(){if(!this.context||!this.playing)return;this.scheduleAutomation();
+ private schedule(){if(!this.context||!this.playing)return;this.scheduleAutomation(true);
   const now=this.context.currentTime;this.scheduledMidi=this.scheduledMidi.filter(m=>m.when>now);
   const horizon=now+0.25;this.arrangementAudio.schedule(this.context,this.timingProject??this.project!,this.startTime,this.stoppedPosition,this.loop,this.loop?this.loopStart:0,this.loop?this.loopEnd:this.duration,horizon,i=>this.voices[i].rack.input);this.scheduleClicks(now,horizon);this.queuedUntil=horizon;this.scheduleLive(horizon);
   for(let when=this.context.currentTime;when<=horizon;when+=.025){const elapsed=Math.max(0,when-this.startTime),seconds=this.songTime(elapsed),p=this.timingProject??this.project!;this.effects?.tempo(bpmAtTick(p,secondsToTick(p,seconds)),when);}

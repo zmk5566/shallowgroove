@@ -18,6 +18,10 @@
 #include <stdexcept>
 
 namespace sg {
+#ifdef SG_STOCK_DSP
+using StockCreator = dsp*(*)();
+StockCreator stockDsp(std::string_view source);
+#endif
 std::uint32_t parameterId(std::string_view device, std::string_view address) noexcept {
     std::uint32_t id = 2166136261u;
     for (unsigned char c : device) id = (id ^ c) * 16777619u;
@@ -29,11 +33,20 @@ std::uint32_t parameterId(std::string_view device, std::string_view address) noe
 namespace {
 constexpr int polyphony = 16, quantum = 256;
 struct FactoryDeleter { void operator()(interpreter_dsp_factory* f) const { deleteInterpreterDSPFactory(f); } };
-using Factory = std::unique_ptr<interpreter_dsp_factory, FactoryDeleter>;
-using Instance = std::unique_ptr<interpreter_dsp>;
+struct Factory {
+    std::unique_ptr<interpreter_dsp_factory, FactoryDeleter> interpreted;
+    dsp* (*stock)() = nullptr;
+    explicit operator bool() const { return stock || interpreted; }
+};
+using Instance = std::unique_ptr<dsp>;
 using Buffer = std::array<std::array<float, quantum>, 2>;
 
 Factory compile(const std::string& name, const std::string& source) {
+    Factory factory;
+#ifdef SG_STOCK_DSP
+    factory.stock = stockDsp(source);
+    if (factory.stock) return factory;
+#endif
     static const bool multithreaded = startMTDSPFactories();
     if (!multithreaded) throw std::runtime_error("Faust factory synchronization unavailable");
     const auto* path = std::getenv("SG_FAUST_LIBRARY_DIR");
@@ -50,12 +63,12 @@ Factory compile(const std::string& name, const std::string& source) {
     const auto checked = checkedFaustSource(source,stdlib);
     std::string error;
     const char* args[] = {"-I",directory.c_str(),"-ftz","2"};
-    Factory factory(createInterpreterDSPFactoryFromString(name, checked, 4, args, error));
+    factory.interpreted.reset(createInterpreterDSPFactoryFromString(name, checked, 4, args, error));
     if (!factory) throw std::runtime_error(error.empty() ? "Failed to compile Faust patch" : error);
     return factory;
 }
 Instance instantiate(Factory& factory, int rate, int inputs) {
-    Instance result(factory->createDSPInstance());
+    Instance result(factory.stock ? factory.stock() : factory.interpreted->createDSPInstance());
     if (!result || result->getNumInputs()!=inputs || result->getNumOutputs()!=2)
         throw std::runtime_error(inputs ? "Effect needs stereo input and output" : "Instrument needs no inputs and two outputs");
     result->init(rate);
@@ -122,7 +135,7 @@ struct Graph {
         for (auto& control:controls) control->sync();
     }
 
-    void bind(interpreter_dsp& instance,const std::string& device,const Values& values,Voice* voice) {
+    void bind(dsp& instance,const std::string& device,const Values& values,Voice* voice) {
         APIUI ui;
         instance.buildUserInterface(&ui);
         for(int i=0;i<ui.getParamsCount();++i) {

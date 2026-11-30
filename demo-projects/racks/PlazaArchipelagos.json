@@ -1,0 +1,313 @@
+{
+ "chains": {
+  "0": [
+   {
+    "id": "ap-sine-eq",
+    "kind": "eq",
+    "values": {
+     "Low Cut": 300,
+     "High": 1.5
+    }
+   }
+  ],
+  "1": [
+   {
+    "id": "ap-fm-eq",
+    "kind": "eq",
+    "values": {
+     "Low Cut": 180,
+     "Mid Frequency": 900,
+     "Mid": -1.5,
+     "High": 1.0
+    }
+   },
+   {
+    "id": "ap-fm-comp",
+    "kind": "compressor",
+    "values": {
+     "Threshold": -20,
+     "Ratio": 2.5,
+     "Attack": 6,
+     "Release": 90
+    }
+   }
+  ],
+  "2": [
+   {
+    "id": "ap-echo-eq",
+    "kind": "eq",
+    "values": {
+     "Low Cut": 450,
+     "High": -2.0
+    }
+   }
+  ],
+  "3": [
+   {
+    "id": "ap-kit-eq",
+    "kind": "eq",
+    "values": {
+     "Low Cut": 28,
+     "Mid Frequency": 400,
+     "Mid": -2.0,
+     "High": 1.0
+    }
+   },
+   {
+    "id": "ap-kit-comp",
+    "kind": "compressor",
+    "values": {
+     "Threshold": -16,
+     "Ratio": 3.0,
+     "Attack": 2,
+     "Release": 70
+    }
+   }
+  ],
+  "4": [
+   {
+    "id": "ap-sub-eq",
+    "kind": "eq",
+    "values": {
+     "Low Cut": 24,
+     "High": -8.0
+    }
+   }
+  ],
+  "5": [
+   {
+    "id": "ap-tape-eq",
+    "kind": "eq",
+    "values": {
+     "Low Cut": 160
+    }
+   }
+  ],
+  "6": [
+   {
+    "id": "ap-hulusi-eq",
+    "kind": "eq",
+    "values": {
+     "Low Cut": 115,
+     "Mid Frequency": 520,
+     "Mid": -1.8,
+     "High": 2.0
+    }
+   },
+   {
+    "id": "ap-hulusi-comp",
+    "kind": "compressor",
+    "values": {
+     "Threshold": -22,
+     "Ratio": 2.2,
+     "Attack": 15,
+     "Release": 160
+    }
+   }
+  ],
+  "7": [
+   {
+    "id": "ap-drums-eq",
+    "kind": "eq",
+    "values": {
+     "Low Cut": 30,
+     "Mid Frequency": 420,
+     "Mid": -2.5,
+     "High": 1.8
+    }
+   },
+   {
+    "id": "ap-drums-comp",
+    "kind": "compressor",
+    "values": {
+     "Threshold": -18,
+     "Ratio": 3.5,
+     "Attack": 4,
+     "Release": 80,
+     "Makeup": 2
+    }
+   }
+  ],
+  "8": [
+   {
+    "id": "ap-acid-eq",
+    "kind": "eq",
+    "values": {
+     "Low Cut": 80,
+     "Mid Frequency": 340,
+     "Mid": -2.2,
+     "High": 1.4
+    }
+   }
+  ],
+  "9": [
+   {
+    "id": "ap-plug-eq",
+    "kind": "eq",
+    "values": {
+     "Low Cut": 220,
+     "Mid Frequency": 820,
+     "Mid": -1.0,
+     "High": 1.8
+    }
+   },
+   {
+    "id": "ap-plug-chorus",
+    "kind": "chorus",
+    "values": {
+     "Rate": 0.35,
+     "Depth": 2.0,
+     "Mix": 0.22
+    }
+   }
+  ],
+  "10": [
+   {
+    "id": "ap-strings-eq",
+    "kind": "eq",
+    "values": {
+     "Low Cut": 280,
+     "Mid Frequency": 480,
+     "Mid": -2.5,
+     "High": 1.4
+    }
+   },
+   {
+    "id": "ap-strings-verb",
+    "kind": "reverb",
+    "values": {
+     "Room": 0.84,
+     "Damping": 0.42,
+     "Pre-delay": 24,
+     "Mix": 0.34
+    }
+   }
+  ],
+  "11": [
+   {
+    "id": "ap-kawaii-eq",
+    "kind": "eq",
+    "values": {
+     "Low Cut": 480,
+     "High": 2.2
+    }
+   }
+  ],
+  "12": [
+   {
+    "id": "ap-furry-eq",
+    "kind": "eq",
+    "values": {
+     "Low Cut": 160,
+     "Mid Frequency": 620,
+     "Mid": 1.2,
+     "High": -1.0
+    }
+   }
+  ],
+  "delay": [
+   {
+    "id": "return-delay",
+    "kind": "delay",
+    "values": {
+     "Sync": 1,
+     "Division": 2,
+     "Feedback": 0.36,
+     "Mix": 1.0
+    }
+   }
+  ],
+  "reverb": [
+   {
+    "id": "return-reverb",
+    "kind": "reverb",
+    "values": {
+     "Room": 0.52,
+     "Damping": 0.52,
+     "Pre-delay": 10,
+     "Mix": 1.0
+    }
+   }
+  ],
+  "master": [
+   {
+    "id": "master-comp",
+    "kind": "compressor",
+    "values": {
+     "Threshold": -12,
+     "Ratio": 2.0,
+     "Attack": 20,
+     "Release": 150
+    }
+   }
+  ]
+ },
+ "sends": [
+  {
+   "delay": 0.2,
+   "reverb": 0.1
+  },
+  {
+   "delay": 0.1,
+   "reverb": 0.1
+  },
+  {
+   "delay": 0.28,
+   "reverb": 0.2
+  },
+  {
+   "delay": 0.0,
+   "reverb": 0.05
+  },
+  {
+   "delay": 0.0,
+   "reverb": 0.0
+  },
+  {
+   "delay": 0.0,
+   "reverb": 0.0
+  },
+  {
+   "delay": 0.08,
+   "reverb": 0.16
+  },
+  {
+   "delay": 0.0,
+   "reverb": 0.05
+  },
+  {
+   "delay": 0.1,
+   "reverb": 0.06
+  },
+  {
+   "delay": 0.22,
+   "reverb": 0.16
+  },
+  {
+   "delay": 0.0,
+   "reverb": 0.12
+  },
+  {
+   "delay": 0.24,
+   "reverb": 0.14
+  },
+  {
+   "delay": 0.06,
+   "reverb": 0.1
+  }
+ ],
+ "buses": {
+  "delay": {
+   "level": 0.48,
+   "muted": false
+  },
+  "reverb": {
+   "level": 0.58,
+   "muted": false
+  },
+  "master": {
+   "level": 0.95,
+   "muted": false
+  }
+ }
+}

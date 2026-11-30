@@ -51,6 +51,7 @@ import {declaredPatchName,instrumentName} from './model/patch-name';
 import {meterMap,musicalPosition} from './model/meter';
 import {AutomationEditor,type AutomationOption} from './components/AutomationEditor';
 import {secondsToTick,normalize,validateAutomation,type AutomationLane} from './model/automation';
+import {STAGE_CONTROLS,evaluateStageAutomation} from './model/stage-automation';
 import {retainEngine} from './audio/engine-lifetime';
 import {History,canCapture,capture,hydrate,packFile,describeEdit,type Session} from './model/session';
 import {useCallback,useEffect,useEffectEvent,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ComponentProps} from 'react';
@@ -61,7 +62,7 @@ import {finiteRange,resolveChannelTarget,type Selection,type MusicCommand} from 
 import {executeMusicCommand} from './assistant/controller';
 import {WorkspacePanel} from './components/WorkspacePanel';
 import {Mixer,ArrangementTrackMix,ArrangementBusMix} from './components/Mixer';
-import type {ChannelTarget} from './audio/effects';
+import type {ChannelTarget,EffectKind} from './audio/effects';
 import {Arrangement} from './components/Arrangement';
 import {TrackInfo} from './components/TrackInfo';
 import {localize,type DescriptionFile,type Locale} from './model/descriptions';
@@ -70,7 +71,9 @@ import {EffectsPanel} from './components/EffectsPanel';
 import {DevicePanel} from './components/DevicePanel';
 import {assignedPatch,periodYear,type SoundSet} from './audio/patch-bank';
 const demos=import.meta.glob('../demo-projects/*.json',{import:'default'});
+const demoRacks=import.meta.glob('../demo-projects/racks/*.json',{import:'default'});
 const descriptorFiles=import.meta.glob('../track-descriptions/*.json',{import:'default'});
+type DemoRack={chains?:Record<string,{id?:string;kind:EffectKind;values?:Record<string,number>;bypassed?:boolean}[]>;sends?:{delay?:number;reverb?:number}[];buses?:{delay?:{level?:number;muted?:boolean};reverb?:{level?:number;muted?:boolean};master?:{level?:number;muted?:boolean}}};
 function clock(seconds:number){return `${Math.floor(seconds/60).toString().padStart(2,'0')}:${Math.floor(seconds%60).toString().padStart(2,'0')}`;}
 function LivePerformanceView({display,...props}:Omit<ComponentProps<typeof PerformanceView>,'values'>&{display:ControlDisplay}){
  const values=useSyncExternalStore(display.subscribe,display.snapshot);
@@ -311,8 +314,37 @@ export default function App(){
    return;
   }
   const loader=demos[`../demo-projects/${id}.json`];if(!loader)throw Error('Unknown example');
+  const rackLoader=demoRacks[`../demo-projects/racks/${id}.json`];
+  const loadDescription=descriptorFiles[`../track-descriptions/${id}.json`];
   const replacement=new AudioEngine();
-  try{const [data,description]=await Promise.all([loader(),descriptorFiles[`../track-descriptions/${id}.json`]()]);const preset=periodYear(id)?'period':'basic';await replacement.initialize(structuredClone(data as Project),preset,id,false);await installProject(replacement,{conversationProject:crypto.randomUUID(),exampleId:id,soundSet:preset,codeDrafts:{}},description as DescriptionFile);history.current=new History();}
+  try{
+   const [data,description,rack]=await Promise.all([loader(),loadDescription?loadDescription().catch(()=>null):Promise.resolve(null),rackLoader?rackLoader().catch(()=>null):Promise.resolve(null)]);
+   const preset=periodYear(id)?'period':'basic';
+   await replacement.initialize(structuredClone(data as Project),preset,id,false);
+   if(rack&&replacement.effects){
+    const spec=rack as DemoRack;
+    for(const [key,list] of Object.entries(spec.chains??{})){
+     const target=(key==='delay'||key==='reverb'||key==='master'?key:Number(key)) as ChannelTarget;
+     if(typeof target==='number'&&(!Number.isInteger(target)||target<0||target>=replacement.voices.length))continue;
+     for(const existing of [...replacement.effects.chain(target).effects])await replacement.removeEffect(target,existing.id);
+     for(const fx of list){
+      const device=await replacement.addEffect(target,fx.kind);
+      if(fx.id)device.id=fx.id;
+      for(const [param,val] of Object.entries(fx.values??{})){
+       const ctrl=device.controls.find(c=>c.address===param||c.label===param);
+       if(ctrl)replacement.effects.setParameter(device,ctrl.address,val);
+      }
+      if(fx.bypassed)replacement.effects.bypass(device,true);
+     }
+    }
+    (spec.sends??[]).forEach((s,i)=>{if(i<replacement.voices.length){if(s.delay!==undefined)replacement.effects!.setSend(i,'delay',s.delay);if(s.reverb!==undefined)replacement.effects!.setSend(i,'reverb',s.reverb);}});
+    if(spec.buses?.delay)replacement.effects.setReturn('delay',spec.buses.delay.level??1,spec.buses.delay.muted??false);
+    if(spec.buses?.reverb)replacement.effects.setReturn('reverb',spec.buses.reverb.level??1,spec.buses.reverb.muted??false);
+    if(spec.buses?.master)replacement.effects.setMaster(spec.buses.master.level??1,spec.buses.master.muted??false);
+    replacement.updateMix(replacement.project!);
+   }
+   await installProject(replacement,{conversationProject:crypto.randomUUID(),exampleId:id,soundSet:preset,codeDrafts:{}},(description??null) as DescriptionFile|null);history.current=new History();
+  }
   catch(e){if(engine.current!==replacement)await replacement.dispose();throw e;}
  }
  async function createProject(){
@@ -703,7 +735,43 @@ export default function App(){
   else if(midiActive&&midiRouting.current)syncMidiRouting();
   for(const key of engine.current.hardwareValues.keys())if(!keep.has(key)){engine.current.releaseHardware(key);hardwareApplied.current.delete(key);}
  });
- useEffect(()=>{const timer=setInterval(()=>{signals.sensors(hexblocks.live.current.active?hexblocks.live.current.connectors:[],hexblocks.subscribe);signals.publish();applyHardwareFrame();},33);return()=>clearInterval(timer);},[]);
+ const prevNativeLow=useRef(0);
+ const sendStageTelemetry=useEffectEvent(()=>{
+  if(!hexblocks.live.current.connected)return;
+  const e=engine.current;
+  let bands=e.effects?.analyzeMasterBands()??{low:0,mid:0,high:0,rms:0,kick:0};
+  if(e.native){
+   if(e.playing)e.native.meters.poll();
+   const lvls=e.native.meters.levels,tracks=e.project?.tracks??[];
+   let low=0,mid=0,high=0,rms=0,lc=0,mc=0,hc=0;
+   for(let i=0;i<lvls.length;i++){
+    const v=Math.min(1,Math.max(lvls[i]?.[0]??0,lvls[i]?.[1]??0)*1.35);
+    rms=Math.max(rms,v);
+    const id=(tracks[i]?.id??'').toLowerCase()+' '+(tracks[i]?.name??'').toLowerCase();
+    if(/sub|bass|perc|kit|drum|reed|kick/.test(id)){low+=v;lc++;}
+    else if(/bell|pluck|drone|pad|fx|ghost|formant|storm/.test(id)){high+=v;hc++;}
+    else{mid+=v;mc++;}
+   }
+   low=lc?Math.min(1,low/lc*1.2):rms*0.8;
+   mid=mc?Math.min(1,mid/mc*1.2):rms*0.75;
+   high=hc?Math.min(1,high/hc*1.2):rms*0.65;
+   const kick=Math.max(0,Math.min(1,(low-prevNativeLow.current)*3.2));
+   prevNativeLow.current=low*0.75+prevNativeLow.current*0.25;
+   bands={low,mid,high,rms,kick};
+  }
+  const timing=e.timingProject??e.project;
+  let bar=1,beat=1,tick=0;
+  if(timing){
+   tick=secondsToTick(timing,e.position);const map=meterMap(timing);
+   let meter=map[0];for(const m of map){if(m.tick>tick)break;meter=m;}
+   const offset=Math.max(0,tick-meter.tick)+1e-7,barOffset=Math.floor(offset/meter.ticksPerBar),within=offset-barOffset*meter.ticksPerBar;
+   bar=meter.bar+barOffset;beat=Number((1+within/meter.ticksPerBeat).toFixed(3));
+  }
+  const projectId=editorState.current.exampleId||e.project?.title||'';
+  const stage=evaluateStageAutomation(e.project,tick);
+  hexblocks.send({type:'stage_telemetry',low:Number(bands.low.toFixed(4)),mid:Number(bands.mid.toFixed(4)),high:Number(bands.high.toFixed(4)),rms:Number(bands.rms.toFixed(4)),kick:Number(bands.kick.toFixed(4)),bpm:Number(e.bpm.toFixed(2)),playing:e.playing,bar,beat,projectId,...(stage?{stage}:{})});
+ });
+ useEffect(()=>{const timer=setInterval(()=>{signals.sensors(hexblocks.live.current.active?hexblocks.live.current.connectors:[],hexblocks.subscribe);signals.publish();applyHardwareFrame();sendStageTelemetry();},33);return()=>clearInterval(timer);},[]);
  function trackMenu(index:number){if(busy||assistantTurn.current)return;selectChannel(index);setMenuTrack(index);setRename(project!.tracks[index].name);trackDialog.current?.showModal();}
  function menuAction(action:string){trackDialog.current?.close();if(menuTrack!==null)void trackAction(action,menuTrack,action==='rename_track'?rename:undefined).catch(e=>setError(String(e)));}
  useEffect(()=>{
@@ -1108,9 +1176,11 @@ export default function App(){
   const instruments=typeof channel==='number'&&project.tracks[channel]?.kind!=='audio'&&engine.current.voices[channel]?[{id:'instrument',controls:engine.current.describe(engine.current.voices[channel].node),values:engine.current.voices[channel].values}]:[];
   const effects=engine.current.effects?.chain(channel).effects??[];
   const effectLabels=new Map(effects.map((fx,i)=>[fx.id,`FX ${i+1} · ${fx.libraryRef?.name??declaredPatchName(fx.code)??fx.kind}`]));
-  const devices=[{id:'mixer',controls:engine.current.mixerControls(channel),values:{} as Record<string,number>},...instruments,...effects];
+  if(trackId==='master')effectLabels.set('stage','Stage · 视觉舞台');
+  const stageDevice=trackId==='master'?[{id:'stage',controls:STAGE_CONTROLS.map(c=>({address:c.address,label:c.label,min:c.min,max:c.max,step:c.step,init:c.init})),values:{} as Record<string,number>}]:[];
+  const devices=[{id:'mixer',controls:engine.current.mixerControls(channel),values:{} as Record<string,number>},...instruments,...effects,...stageDevice];
   const options:AutomationOption[]=devices.flatMap(d=>d.controls.filter(c=>c.max>c.min&&(c.label!=='BPM'||(trackId==='master'&&d.id==='mixer'&&c.address==='bpm'))&&!(('wetOnly' in d)&&d.wetOnly&&c.label==='Mix')).map(c=>{
-   const old=project.automation?.find(l=>l.trackId===trackId&&l.device===d.id&&l.address===c.address),discrete=['Sync','Division'].includes(c.label),scale=c.min>0&&/cutoff|frequency|high cut/i.test(c.label)?'log':'linear';
+   const old=project.automation?.find(l=>l.trackId===trackId&&l.device===d.id&&l.address===c.address),discrete=['Sync','Division'].includes(c.label)||(d.id==='stage'&&!!STAGE_CONTROLS.find(s=>s.address===c.address)?.discrete),scale=c.min>0&&/cutoff|frequency|high cut/i.test(c.label)?'log':'linear';
    const lane:AutomationLane=old??{id:crypto.randomUUID(),trackId,device:d.id,address:c.address,label:c.label,min:c.min,max:c.max,step:c.step,scale,mode:'read',interpolation:discrete?'step':'linear',points:[]};const current=engine.current.automationDisplay(trackId,d.id,c.address,d.values[c.address]??c.init);
    if(!old)lane.points=[{tick:0,value:normalize(lane,current)},{tick:project.timing.end_tick,value:normalize(lane,current)}].filter((p,i,a)=>i===0||p.tick!==a[i-1].tick);
    return {key:JSON.stringify([d.id,c.address]),lane,current,valid:true,deviceLabel:effectLabels.get(d.id)};

@@ -1,0 +1,506 @@
+{
+  "$schema": "../schemas/track-descriptions.schema.json",
+  "schema_version": 1,
+  "project_id": "CyberDataOcean",
+  "title": "III. 呼吸器 · Cyber Data Ocean",
+  "default_locale": "zh-CN",
+  "supported_locales": [
+    "zh-CN",
+    "en"
+  ],
+  "source_midi": {
+    "path": "../demo-projects/CyberDataOcean.json",
+    "sha256": "f08b520248c22ab383342a964621fa66e0970f8c7fbf9f2ee4f192e5144f5ca7"
+  },
+  "description": {
+    "zh-CN": "原作 MIDI 事件直接写入工程。第十六小节末留出一拍呼吸，第三十七小节起归江。",
+    "en": "Original MIDI events are embedded in the score. A beat of silence ends bar 16. The river returns in bar 37."
+  },
+  "faust_instruments": {
+    "ocean-reese-sub": {
+      "name": {
+        "zh-CN": "涌底 · 双脊",
+        "en": "Ocean Reese Sub"
+      },
+      "description": {
+        "zh-CN": "两列失谐三角波沿正弦折叠，中央基频从浪底升起。",
+        "en": "Two folded triangle ranks drift above a centered sine fundamental."
+      },
+      "status": "prototype",
+      "source_sha256": "7891b16e4641db3013047a1be2b412e760303a6e472a774b78e9f6933351da19",
+      "parameters": [
+        {
+          "id": "cutoff",
+          "faust_label": "Cutoff",
+          "name": {
+            "zh-CN": "截止频率",
+            "en": "Cutoff"
+          },
+          "description": {
+            "zh-CN": "共振低通截止频率",
+            "en": "Resonant low-pass cutoff"
+          },
+          "default": 380,
+          "min": 80,
+          "max": 3200,
+          "step": 1,
+          "unit": "Hz"
+        },
+        {
+          "id": "motion",
+          "faust_label": "Motion",
+          "name": {
+            "zh-CN": "游移",
+            "en": "Motion"
+          },
+          "description": {
+            "zh-CN": "双列振荡器间距与折叠深度",
+            "en": "Oscillator spread and folding depth"
+          },
+          "default": 0.35,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_path": "../patches/cyber-data-ocean/ocean-reese-sub.dsp",
+      "audio_inputs": 0,
+      "audio_outputs": 2,
+      "voices_per_track": 16,
+      "midi_voice_controls": [
+        "freq",
+        "gain",
+        "gate"
+      ]
+    },
+    "spectral-storm-pad": {
+      "name": {
+        "zh-CN": "风眼 · 谐振云",
+        "en": "Spectral Storm Pad"
+      },
+      "description": {
+        "zh-CN": "阵风穿过两根略有偏差的延迟管，水面上浮出缓慢拍动的泛音。",
+        "en": "Gusts excite two mistuned delay lines under split-ear partials."
+      },
+      "status": "prototype",
+      "source_sha256": "246572b275cf7a056c5214b63a6eb162285c77b9a88279f0170fa92abd1fe3da",
+      "parameters": [
+        {
+          "id": "air",
+          "faust_label": "Air",
+          "name": {
+            "zh-CN": "风量",
+            "en": "Air"
+          },
+          "description": {
+            "zh-CN": "风激励谐振管的强度",
+            "en": "Gust excitation of the delay lines"
+          },
+          "default": 0.38,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "formant",
+          "faust_label": "Formant",
+          "name": {
+            "zh-CN": "共振峰",
+            "en": "Formant"
+          },
+          "description": {
+            "zh-CN": "气柱噪声的共振中心",
+            "en": "Resonant center of the filtered air column"
+          },
+          "default": 0.32,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "shimmer",
+          "faust_label": "Shimmer",
+          "name": {
+            "zh-CN": "泛音",
+            "en": "Shimmer"
+          },
+          "description": {
+            "zh-CN": "三、五次偏移泛音的电平",
+            "en": "Level of the displaced third and fifth partials"
+          },
+          "default": 0.26,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_path": "../patches/cyber-data-ocean/spectral-storm-pad.dsp",
+      "audio_inputs": 0,
+      "audio_outputs": 2,
+      "voices_per_track": 16,
+      "midi_voice_controls": [
+        "freq",
+        "gain",
+        "gate"
+      ]
+    },
+    "kinetic-cyber-drums": {
+      "name": {
+        "zh-CN": "触面 · 金属与膜",
+        "en": "Kinetic Cyber Drums"
+      },
+      "description": {
+        "zh-CN": "短促的鼓膜滑音、双击响弦与右侧薄金属声组成不对称步态。",
+        "en": "Pitch-diving membranes, a double wire strike and right-weighted foil articulate an uneven gait."
+      },
+      "status": "prototype",
+      "source_sha256": "3c5f94bd63718d40c81f8f80b0c050a0e69179bb590c9aa1f0e62188e0b117c9",
+      "parameters": [
+        {
+          "id": "alloy",
+          "faust_label": "Alloy",
+          "name": {
+            "zh-CN": "合金",
+            "en": "Alloy"
+          },
+          "description": {
+            "zh-CN": "金属环调载频偏移",
+            "en": "Hat ring-modulator carrier offset"
+          },
+          "default": 0.4,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "skin",
+          "faust_label": "Skin",
+          "name": {
+            "zh-CN": "鼓皮",
+            "en": "Skin"
+          },
+          "description": {
+            "zh-CN": "响弦噪声的上边界",
+            "en": "Upper band edge of the snare wires"
+          },
+          "default": 0.45,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_path": "../patches/cyber-data-ocean/kinetic-cyber-drums.dsp",
+      "audio_inputs": 0,
+      "audio_outputs": 2,
+      "voices_per_track": 16,
+      "midi_voice_controls": [
+        "freq",
+        "gain",
+        "gate"
+      ]
+    },
+    "breath-controller-lead": {
+      "name": {
+        "zh-CN": "呼吸器 · 气柱",
+        "en": "Breath Controller Lead"
+      },
+      "description": {
+        "zh-CN": "非线性簧片激发有损气柱，气压同时牵动音色与音量。",
+        "en": "A nonlinear reed drives a lossy bore. Breath pressure shifts the vocal resonance and level together."
+      },
+      "status": "prototype",
+      "source_sha256": "fc04167be0cd8c0c564764ec417ba72782d1564733af32f79ad0a133315f4cf1",
+      "parameters": [
+        {
+          "id": "breath",
+          "faust_label": "Breath",
+          "name": {
+            "zh-CN": "气压",
+            "en": "Breath"
+          },
+          "description": {
+            "zh-CN": "吹气压力、气流声与咽腔中心频率",
+            "en": "Jet pressure, turbulence and throat resonance"
+          },
+          "default": 0.62,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "cutoff",
+          "faust_label": "Cutoff",
+          "name": {
+            "zh-CN": "截止频率",
+            "en": "Cutoff"
+          },
+          "description": {
+            "zh-CN": "共振低通截止频率",
+            "en": "Resonant low-pass cutoff"
+          },
+          "default": 2300,
+          "min": 480,
+          "max": 5400,
+          "step": 1,
+          "unit": "Hz"
+        },
+        {
+          "id": "grit",
+          "faust_label": "Grit",
+          "name": {
+            "zh-CN": "簧压",
+            "en": "Grit"
+          },
+          "description": {
+            "zh-CN": "簧片非线性驱动",
+            "en": "Nonlinear reed drive"
+          },
+          "default": 0.24,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_path": "../patches/cyber-data-ocean/breath-controller-lead.dsp",
+      "audio_inputs": 0,
+      "audio_outputs": 2,
+      "voices_per_track": 16,
+      "midi_voice_controls": [
+        "freq",
+        "gain",
+        "gate"
+      ]
+    }
+  },
+  "tracks": [
+    {
+      "id": "midi-channel-1",
+      "midi_channel": 1,
+      "name": {
+        "zh-CN": "涌底 · 双脊",
+        "en": "Ocean Reese Sub"
+      },
+      "description": {
+        "zh-CN": "两列失谐三角波沿正弦折叠，中央基频从浪底升起。",
+        "en": "Two folded triangle ranks drift above a centered sine fundamental."
+      },
+      "source": {
+        "kind": "midi_events",
+        "name_status": "authored",
+        "instrument": "Ocean Reese Sub",
+        "basis": {
+          "zh-CN": "原创工程内 MIDI 音符",
+          "en": "Original in-project MIDI events"
+        },
+        "initial_program": null,
+        "program_history": [],
+        "rhythm_map": 0,
+        "statistics": {
+          "note_on_count": 105,
+          "midi_pitch_range": [
+            32,
+            55
+          ]
+        }
+      },
+      "musical_role": {
+        "status": "inferred",
+        "description": {
+          "zh-CN": "两列失谐三角波沿正弦折叠，中央基频从浪底升起。",
+          "en": "Two folded triangle ranks drift above a centered sine fundamental."
+        },
+        "basis": "score",
+        "review_status": "offline_rendered"
+      },
+      "faust": {
+        "initial_assignment": "ocean-reese-sub",
+        "match_to_source": "original_composition",
+        "proposal": {
+          "status": "not_implemented",
+          "description": {
+            "zh-CN": "无额外替代音色提案",
+            "en": "No alternative instrument proposed"
+          },
+          "dsp_source": null
+        }
+      }
+    },
+    {
+      "id": "midi-channel-2",
+      "midi_channel": 2,
+      "name": {
+        "zh-CN": "风眼 · 谐振云",
+        "en": "Spectral Storm Pad"
+      },
+      "description": {
+        "zh-CN": "阵风穿过两根略有偏差的延迟管，水面上浮出缓慢拍动的泛音。",
+        "en": "Gusts excite two mistuned delay lines under split-ear partials."
+      },
+      "source": {
+        "kind": "midi_events",
+        "name_status": "authored",
+        "instrument": "Spectral Storm Pad",
+        "basis": {
+          "zh-CN": "原创工程内 MIDI 音符",
+          "en": "Original in-project MIDI events"
+        },
+        "initial_program": null,
+        "program_history": [],
+        "rhythm_map": 0,
+        "statistics": {
+          "note_on_count": 119,
+          "midi_pitch_range": [
+            56,
+            76
+          ]
+        }
+      },
+      "musical_role": {
+        "status": "inferred",
+        "description": {
+          "zh-CN": "阵风穿过两根略有偏差的延迟管，水面上浮出缓慢拍动的泛音。",
+          "en": "Gusts excite two mistuned delay lines under split-ear partials."
+        },
+        "basis": "score",
+        "review_status": "offline_rendered"
+      },
+      "faust": {
+        "initial_assignment": "spectral-storm-pad",
+        "match_to_source": "original_composition",
+        "proposal": {
+          "status": "not_implemented",
+          "description": {
+            "zh-CN": "无额外替代音色提案",
+            "en": "No alternative instrument proposed"
+          },
+          "dsp_source": null
+        }
+      }
+    },
+    {
+      "id": "midi-channel-10",
+      "midi_channel": 10,
+      "name": {
+        "zh-CN": "触面 · 金属与膜",
+        "en": "Kinetic Cyber Drums"
+      },
+      "description": {
+        "zh-CN": "短促的鼓膜滑音、双击响弦与右侧薄金属声组成不对称步态。",
+        "en": "Pitch-diving membranes, a double wire strike and right-weighted foil articulate an uneven gait."
+      },
+      "source": {
+        "kind": "midi_events",
+        "name_status": "authored",
+        "instrument": "Kinetic Cyber Drums",
+        "basis": {
+          "zh-CN": "原创工程内 MIDI 音符",
+          "en": "Original in-project MIDI events"
+        },
+        "initial_program": null,
+        "program_history": [],
+        "rhythm_map": 1,
+        "statistics": {
+          "note_on_count": 354,
+          "midi_pitch_range": [
+            36,
+            50
+          ]
+        }
+      },
+      "musical_role": {
+        "status": "inferred",
+        "description": {
+          "zh-CN": "短促的鼓膜滑音、双击响弦与右侧薄金属声组成不对称步态。",
+          "en": "Pitch-diving membranes, a double wire strike and right-weighted foil articulate an uneven gait."
+        },
+        "basis": "score",
+        "review_status": "offline_rendered"
+      },
+      "faust": {
+        "initial_assignment": "kinetic-cyber-drums",
+        "match_to_source": "original_composition",
+        "proposal": {
+          "status": "not_implemented",
+          "description": {
+            "zh-CN": "无额外替代音色提案",
+            "en": "No alternative instrument proposed"
+          },
+          "dsp_source": null
+        }
+      }
+    },
+    {
+      "id": "midi-channel-5",
+      "midi_channel": 5,
+      "name": {
+        "zh-CN": "呼吸器 · 气柱",
+        "en": "Breath Controller Lead"
+      },
+      "description": {
+        "zh-CN": "非线性簧片激发有损气柱，气压同时牵动音色与音量。",
+        "en": "A nonlinear reed drives a lossy bore. Breath pressure shifts the vocal resonance and level together."
+      },
+      "source": {
+        "kind": "midi_events",
+        "name_status": "authored",
+        "instrument": "Breath Controller Lead",
+        "basis": {
+          "zh-CN": "原创工程内 MIDI 音符",
+          "en": "Original in-project MIDI events"
+        },
+        "initial_program": null,
+        "program_history": [],
+        "rhythm_map": 0,
+        "statistics": {
+          "note_on_count": 94,
+          "midi_pitch_range": [
+            68,
+            86
+          ]
+        }
+      },
+      "musical_role": {
+        "status": "inferred",
+        "description": {
+          "zh-CN": "非线性簧片激发有损气柱，气压同时牵动音色与音量。",
+          "en": "A nonlinear reed drives a lossy bore. Breath pressure shifts the vocal resonance and level together."
+        },
+        "basis": "score",
+        "review_status": "offline_rendered"
+      },
+      "faust": {
+        "initial_assignment": "breath-controller-lead",
+        "match_to_source": "original_composition",
+        "proposal": {
+          "status": "not_implemented",
+          "description": {
+            "zh-CN": "无额外替代音色提案",
+            "en": "No alternative instrument proposed"
+          },
+          "dsp_source": null
+        }
+      }
+    }
+  ],
+  "audio_tracks": [
+    {
+      "id": "hulusi-field",
+      "name": {
+        "zh-CN": "原音葫芦丝 · 裂变与归江",
+        "en": "Acoustic hulusi · fracture and return"
+      },
+      "description": {
+        "zh-CN": "长音、动机与乐句在第 1、13、25 小节入场。第 29 小节开始拆成颗粒，第 37、43 小节回到原始录音。",
+        "en": "Sustain, motif and phrase enter in bars 1, 13 and 25. Fragments scatter from bar 29. The intact drone and breath return in bars 37 and 43."
+      }
+    }
+  ]
+}

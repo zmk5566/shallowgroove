@@ -14,6 +14,7 @@ find_path(FAUST_INCLUDE_DIR faust/dsp/interpreter-dsp.h HINTS "$ENV{FAUST_ROOT}/
 find_library(FAUST_LIBRARY NAMES faust HINTS "$ENV{FAUST_ROOT}/lib" /opt/homebrew/opt/faust/lib REQUIRED)
 find_path(FAUST_STDLIB_DIR stdfaust.lib HINTS "$ENV{FAUST_ROOT}/share/faust" /opt/homebrew/opt/faust/share/faust REQUIRED)
 add_library(ShallowCore STATIC Core.cpp)
+include(StockFaust.cmake)
 target_include_directories(ShallowCore PUBLIC . PRIVATE "${FAUST_INCLUDE_DIR}")
 target_compile_definitions(ShallowCore PRIVATE SG_FAUST_LIBRARY_DIR="${FAUST_STDLIB_DIR}")
 target_link_libraries(ShallowCore PUBLIC "${FAUST_LIBRARY}")

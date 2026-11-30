@@ -1,0 +1,268 @@
+{
+  "project_id": "CyberDataOcean",
+  "sources": [],
+  "patches": [
+    {
+      "id": "ocean-reese-sub",
+      "track_id": "midi-channel-1",
+      "midi_channel": 1,
+      "file": "ocean-reese-sub.dsp",
+      "name": {
+        "zh-CN": "涌底 · 双脊",
+        "en": "Ocean Reese Sub"
+      },
+      "description": {
+        "zh-CN": "两列失谐三角波沿正弦折叠，中央基频从浪底升起。",
+        "en": "Two folded triangle ranks drift above a centered sine fundamental."
+      },
+      "status": "prototype",
+      "hardware_inspiration": "Hulusi air column and membrane percussion",
+      "hardware_attribution": "Original ShallowGroove synthesis",
+      "source_refs": [],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "cutoff",
+          "faust_label": "Cutoff",
+          "name": {
+            "zh-CN": "截止频率",
+            "en": "Cutoff"
+          },
+          "description": {
+            "zh-CN": "截止频率控制",
+            "en": "Low-pass cutoff"
+          },
+          "default": 380,
+          "min": 80,
+          "max": 3200,
+          "step": 1,
+          "unit": "Hz"
+        },
+        {
+          "id": "motion",
+          "faust_label": "Motion",
+          "name": {
+            "zh-CN": "游移",
+            "en": "Motion"
+          },
+          "description": {
+            "zh-CN": "游移控制",
+            "en": "Oscillator spread and folding depth"
+          },
+          "default": 0.35,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "7891b16e4641db3013047a1be2b412e760303a6e472a774b78e9f6933351da19"
+    },
+    {
+      "id": "spectral-storm-pad",
+      "track_id": "midi-channel-2",
+      "midi_channel": 2,
+      "file": "spectral-storm-pad.dsp",
+      "name": {
+        "zh-CN": "风眼 · 谐振云",
+        "en": "Spectral Storm Pad"
+      },
+      "description": {
+        "zh-CN": "阵风穿过两根略有偏差的延迟管，水面上浮出缓慢拍动的泛音。",
+        "en": "Gusts excite two mistuned delay lines under split-ear partials."
+      },
+      "status": "prototype",
+      "hardware_inspiration": "Hulusi air column and membrane percussion",
+      "hardware_attribution": "Original ShallowGroove synthesis",
+      "source_refs": [],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "air",
+          "faust_label": "Air",
+          "name": {
+            "zh-CN": "空气感",
+            "en": "Air"
+          },
+          "description": {
+            "zh-CN": "空气感控制",
+            "en": "Noise component mix"
+          },
+          "default": 0.38,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "formant",
+          "faust_label": "Formant",
+          "name": {
+            "zh-CN": "共振峰",
+            "en": "Formant"
+          },
+          "description": {
+            "zh-CN": "共振峰控制",
+            "en": "Resonant center of the filtered air column"
+          },
+          "default": 0.32,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "shimmer",
+          "faust_label": "Shimmer",
+          "name": {
+            "zh-CN": "微光泛音",
+            "en": "Shimmer"
+          },
+          "description": {
+            "zh-CN": "微光泛音控制",
+            "en": "Harmonic shimmer depth"
+          },
+          "default": 0.26,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "246572b275cf7a056c5214b63a6eb162285c77b9a88279f0170fa92abd1fe3da"
+    },
+    {
+      "id": "kinetic-cyber-drums",
+      "track_id": "midi-channel-10",
+      "midi_channel": 10,
+      "file": "kinetic-cyber-drums.dsp",
+      "name": {
+        "zh-CN": "触面 · 金属与膜",
+        "en": "Kinetic Cyber Drums"
+      },
+      "description": {
+        "zh-CN": "短促的鼓膜滑音、双击响弦与右侧薄金属声组成不对称步态。",
+        "en": "Pitch-diving membranes, a double wire strike and right-weighted foil articulate an uneven gait."
+      },
+      "status": "prototype",
+      "hardware_inspiration": "Hulusi air column and membrane percussion",
+      "hardware_attribution": "Original ShallowGroove synthesis",
+      "source_refs": [],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "alloy",
+          "faust_label": "Alloy",
+          "name": {
+            "zh-CN": "合金",
+            "en": "Alloy"
+          },
+          "description": {
+            "zh-CN": "合金控制",
+            "en": "Metallic ring-modulator carrier offset"
+          },
+          "default": 0.4,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "skin",
+          "faust_label": "Skin",
+          "name": {
+            "zh-CN": "鼓皮",
+            "en": "Skin"
+          },
+          "description": {
+            "zh-CN": "鼓皮控制",
+            "en": "Upper band edge of the snare wires"
+          },
+          "default": 0.45,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "3c5f94bd63718d40c81f8f80b0c050a0e69179bb590c9aa1f0e62188e0b117c9"
+    },
+    {
+      "id": "breath-controller-lead",
+      "track_id": "midi-channel-5",
+      "midi_channel": 5,
+      "file": "breath-controller-lead.dsp",
+      "name": {
+        "zh-CN": "呼吸器 · 气柱",
+        "en": "Breath Controller Lead"
+      },
+      "description": {
+        "zh-CN": "非线性簧片激发有损气柱，气压同时牵动音色与音量。",
+        "en": "A nonlinear reed drives a lossy bore. Breath pressure shifts the vocal resonance and level together."
+      },
+      "status": "prototype",
+      "hardware_inspiration": "Hulusi air column and membrane percussion",
+      "hardware_attribution": "Original ShallowGroove synthesis",
+      "source_refs": [],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "breath",
+          "faust_label": "Breath",
+          "name": {
+            "zh-CN": "气声",
+            "en": "Breath"
+          },
+          "description": {
+            "zh-CN": "气声控制",
+            "en": "Breath noise level"
+          },
+          "default": 0.62,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "cutoff",
+          "faust_label": "Cutoff",
+          "name": {
+            "zh-CN": "截止频率",
+            "en": "Cutoff"
+          },
+          "description": {
+            "zh-CN": "截止频率控制",
+            "en": "Low-pass cutoff"
+          },
+          "default": 2300,
+          "min": 480,
+          "max": 5400,
+          "step": 1,
+          "unit": "Hz"
+        },
+        {
+          "id": "grit",
+          "faust_label": "Grit",
+          "name": {
+            "zh-CN": "簧压",
+            "en": "Grit"
+          },
+          "description": {
+            "zh-CN": "簧压控制",
+            "en": "Nonlinear reed drive"
+          },
+          "default": 0.24,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "fc04167be0cd8c0c564764ec417ba72782d1564733af32f79ad0a133315f4cf1"
+    }
+  ]
+}

@@ -32,7 +32,11 @@ export const effectLibrary={
  utility:{zh:'立体声工具',en:'Utility',presets:[
   preset('mono','单声道检查','Mono check',{Width:0}),
   preset('narrow','收窄立体声','Narrow stereo',{Width:55}),
-  preset('minus-six','降低 6 dB','Trim −6 dB',{Gain:-6})]}
+  preset('minus-six','降低 6 dB','Trim −6 dB',{Gain:-6})]},
+ granular:{zh:'颗粒云',en:'Granular Cloud',presets:[
+  preset('shimmer-cloud','闪烁颗粒云','Shimmer cloud',{GrainSize:180,Density:.8,Pitch:12,Feedback:.55,Spread:.85,Mix:.45}),
+  preset('cyber-chop','赛博切片','Cyber chop',{GrainSize:45,Density:.9,Pitch:0,Feedback:.35,Spread:.65,Mix:.5}),
+  preset('deep-drone','深邃无人机','Deep drone',{GrainSize:320,Density:.7,Pitch:-12,Feedback:.72,Spread:.9,Mix:.55})]}
 };
 export type LibraryKind=keyof typeof effectLibrary;
 export const libraryKinds=Object.keys(effectLibrary) as LibraryKind[];

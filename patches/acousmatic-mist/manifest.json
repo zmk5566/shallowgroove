@@ -1,0 +1,479 @@
+{
+  "project_id": "AcousmaticMist",
+  "sources": [
+    {
+      "id": "cyhulu-acousmatic-v3",
+      "url": "https://shallowgroove.local/cyhulu/acousmatic-mist-v3",
+      "scope": "9-track Sakamoto / Alva Noto x OPN / Arca electroacoustic masterwork in G# minor / B major pentatonic (+15c Hulusi tuning)"
+    }
+  ],
+  "patches": [
+    {
+      "id": "mist-glass-drone",
+      "track_id": "mist-drone",
+      "midi_channel": 1,
+      "file": "mist-glass-drone.dsp",
+      "name": {
+        "zh-CN": "OPN 共振峰云",
+        "en": "OPN Glass Formant Cloud"
+      },
+      "description": {
+        "zh-CN": "对齐原声葫芦丝 +15 音分律制的双共振峰玻璃人声云，缓慢立体声漂移与气声光晕。",
+        "en": "Dual-formant harmonic cloud tuned +15c to lock organically with the real B-major/G#m Hulusi."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "cyhulu-acousmatic-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "air",
+          "faust_label": "Air",
+          "name": {
+            "zh-CN": "空气感",
+            "en": "Air"
+          },
+          "description": {
+            "zh-CN": "空气感控制",
+            "en": "Noise component mix"
+          },
+          "default": 0.28,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "formant",
+          "faust_label": "Formant",
+          "name": {
+            "zh-CN": "共振峰",
+            "en": "Formant"
+          },
+          "description": {
+            "zh-CN": "共振峰控制",
+            "en": "Resonant center of the filtered air column"
+          },
+          "default": 0.42,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "shimmer",
+          "faust_label": "Shimmer",
+          "name": {
+            "zh-CN": "微光泛音",
+            "en": "Shimmer"
+          },
+          "description": {
+            "zh-CN": "微光泛音控制",
+            "en": "Harmonic shimmer depth"
+          },
+          "default": 0.38,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "89576b7184787a9becaecc03f20eba6f6e9b3d51148062a9553f6127f057ee3f"
+    },
+    {
+      "id": "mist-felt-epiano",
+      "track_id": "mist-felt-epiano",
+      "midi_channel": 2,
+      "file": "mist-felt-epiano.dsp",
+      "name": {
+        "zh-CN": "坂本毛毡钢琴",
+        "en": "Sakamoto Felt Upright"
+      },
+      "description": {
+        "zh-CN": "带真实毛毡锤击瞬态与木腔共振的立式钢琴，微调 +15 音分与原声葫芦丝无缝融合。",
+        "en": "Intimate dampened felt upright piano with hammer thud and wooden cabinet resonance."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "cyhulu-acousmatic-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "felt",
+          "faust_label": "Felt",
+          "name": {
+            "zh-CN": "毛毡触键",
+            "en": "Felt"
+          },
+          "description": {
+            "zh-CN": "毛毡触键控制",
+            "en": "Muted felt hammer transient"
+          },
+          "default": 0.68,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "release",
+          "faust_label": "Release",
+          "name": {
+            "zh-CN": "释音",
+            "en": "Release"
+          },
+          "description": {
+            "zh-CN": "释音控制",
+            "en": "Amplitude release time"
+          },
+          "default": 1.6,
+          "min": 0.2,
+          "max": 4.5,
+          "step": 0.01,
+          "unit": "linear"
+        },
+        {
+          "id": "tone",
+          "faust_label": "Tone",
+          "name": {
+            "zh-CN": "音色",
+            "en": "Tone"
+          },
+          "description": {
+            "zh-CN": "音色控制",
+            "en": "Tonal brightness balance"
+          },
+          "default": 0.48,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "bd5b6fac2a088de09dce1fe2932902bc92692332e615e05799086782032267f2"
+    },
+    {
+      "id": "mist-organic-perc",
+      "track_id": "mist-perc",
+      "midi_channel": 10,
+      "file": "mist-organic-perc.dsp",
+      "name": {
+        "zh-CN": "Alva 微脉冲",
+        "en": "Alva Noto Micro-Pulse"
+      },
+      "description": {
+        "zh-CN": "48Hz 纯净正弦低频脉冲、高频正弦点击与静电微粒构筑的极简建筑感节拍。",
+        "en": "Architectural 48Hz sine sub-thumps, precision sine-clicks, vinyl static grains, and tuned modal wood."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "cyhulu-acousmatic-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "air",
+          "faust_label": "Air",
+          "name": {
+            "zh-CN": "空气感",
+            "en": "Air"
+          },
+          "description": {
+            "zh-CN": "空气感控制",
+            "en": "Noise component mix"
+          },
+          "default": 0.45,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "bamboo",
+          "faust_label": "Bamboo",
+          "name": {
+            "zh-CN": "竹鸣共振",
+            "en": "Bamboo"
+          },
+          "description": {
+            "zh-CN": "竹鸣共振控制",
+            "en": "Hollow bamboo modal resonance"
+          },
+          "default": 0.5,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "click",
+          "faust_label": "Click",
+          "name": {
+            "zh-CN": "起音颗粒",
+            "en": "Click"
+          },
+          "description": {
+            "zh-CN": "起音颗粒控制",
+            "en": "Attack noise amount"
+          },
+          "default": 0.55,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "605a53ff0c00bc2f17c578906edc32fbc0f1535ed1452ade64b2c2f63e621b9c"
+    },
+    {
+      "id": "mist-breath-reed",
+      "track_id": "mist-reed",
+      "midi_channel": 4,
+      "file": "mist-breath-reed.dsp",
+      "name": {
+        "zh-CN": "深海模拟低频",
+        "en": "Warm Sub-Resonance Anchor"
+      },
+      "description": {
+        "zh-CN": "温润正弦基频与折叠三角波低通共鸣，沉稳托起 G#1 / E1 / B1 / F#1 低音根基。",
+        "en": "Warm folded sub-bass anchoring G#1 / E1 / B1 / F#1 fundamentals."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "cyhulu-acousmatic-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "cutoff",
+          "faust_label": "Cutoff",
+          "name": {
+            "zh-CN": "截止频率",
+            "en": "Cutoff"
+          },
+          "description": {
+            "zh-CN": "截止频率控制",
+            "en": "Low-pass cutoff"
+          },
+          "default": 220,
+          "min": 70,
+          "max": 1800,
+          "step": 1,
+          "unit": "Hz"
+        },
+        {
+          "id": "warmth",
+          "faust_label": "Warmth",
+          "name": {
+            "zh-CN": "温暖度",
+            "en": "Warmth"
+          },
+          "description": {
+            "zh-CN": "温暖度控制",
+            "en": "Upper harmonic level"
+          },
+          "default": 0.42,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "30f670728d3468d8a39beb7eec769d99a09ff3df0d4506d495ea183dad3970e2"
+    },
+    {
+      "id": "mist-bell-pluck",
+      "track_id": "mist-bell-pluck",
+      "midi_channel": 6,
+      "file": "mist-bell-pluck.dsp",
+      "name": {
+        "zh-CN": "玻璃谐波点描",
+        "en": "Glass Harmonic Pluck"
+      },
+      "description": {
+        "zh-CN": "坂本龙一/OPN 风格晶体玻璃竖琴微粒拨弦，在段落转折与高潮点亮高频星尘。",
+        "en": "Crystalline modal glass-harp plucks tuned +15c for delicate high-register pointillism."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "cyhulu-acousmatic-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "decay",
+          "faust_label": "Decay",
+          "name": {
+            "zh-CN": "衰减",
+            "en": "Decay"
+          },
+          "description": {
+            "zh-CN": "衰减控制",
+            "en": "Envelope decay time"
+          },
+          "default": 1.2,
+          "min": 0.15,
+          "max": 3.5,
+          "step": 0.01,
+          "unit": "linear"
+        },
+        {
+          "id": "shimmer",
+          "faust_label": "Shimmer",
+          "name": {
+            "zh-CN": "微光泛音",
+            "en": "Shimmer"
+          },
+          "description": {
+            "zh-CN": "微光泛音控制",
+            "en": "Harmonic shimmer depth"
+          },
+          "default": 0.55,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "62bb0ee0fd8b1004d141f09919a272c587200be215838ceac6270b284a6eccc0"
+    },
+    {
+      "id": "mist-bowed-cello",
+      "track_id": "mist-bowed-cello",
+      "midi_channel": 7,
+      "file": "mist-bowed-cello.dsp",
+      "name": {
+        "zh-CN": "低音擦弦共鸣",
+        "en": "Bowed Cello Swell"
+      },
+      "description": {
+        "zh-CN": "带松香擦弦气声与三段木腔共振峰的低音大提琴，在第 9–24 小节推进情绪张力。",
+        "en": "Melancholic bowed cello with rosin friction and wooden body formants."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "cyhulu-acousmatic-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "air",
+          "faust_label": "Air",
+          "name": {
+            "zh-CN": "空气感",
+            "en": "Air"
+          },
+          "description": {
+            "zh-CN": "空气感控制",
+            "en": "Noise component mix"
+          },
+          "default": 0.3,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "vibrato",
+          "faust_label": "Vibrato",
+          "name": {
+            "zh-CN": "颤音",
+            "en": "Vibrato"
+          },
+          "description": {
+            "zh-CN": "颤音控制",
+            "en": "Vibrato depth"
+          },
+          "default": 0.28,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "warmth",
+          "faust_label": "Warmth",
+          "name": {
+            "zh-CN": "温暖度",
+            "en": "Warmth"
+          },
+          "description": {
+            "zh-CN": "温暖度控制",
+            "en": "Upper harmonic level"
+          },
+          "default": 0.52,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "7499114faeb759dfccefd07c6694af8d0684a8261baf8202d664be3731a19eaf"
+    },
+    {
+      "id": "mist-fx-transitions",
+      "track_id": "mist-fx-transitions",
+      "midi_channel": 8,
+      "file": "mist-fx-transitions.dsp",
+      "name": {
+        "zh-CN": "幻听过门声效",
+        "en": "Acousmatic FX & Risers"
+      },
+      "description": {
+        "zh-CN": "专职段落过门与微观 Cue：电影感低频下潜冲击、滤波气流吸气、B5 玻璃泛音叮鸣、数据静电颤动与呼气消散。",
+        "en": "Dedicated transition engine: sub-drop impacts, filtered air risers, B5 glass pings, micro-glitch flutters, and air exhales."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "cyhulu-acousmatic-v3"
+      ],
+      "mix_gain": 1,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "air",
+          "faust_label": "Air",
+          "name": {
+            "zh-CN": "空气感",
+            "en": "Air"
+          },
+          "description": {
+            "zh-CN": "空气感控制",
+            "en": "Noise component mix"
+          },
+          "default": 0.62,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "shimmer",
+          "faust_label": "Shimmer",
+          "name": {
+            "zh-CN": "微光泛音",
+            "en": "Shimmer"
+          },
+          "description": {
+            "zh-CN": "微光泛音控制",
+            "en": "Harmonic shimmer depth"
+          },
+          "default": 0.58,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "31fbba1008a7f89b160308e6304585409a88d7157f13fb9402d46a738a2822e2"
+    }
+  ]
+}

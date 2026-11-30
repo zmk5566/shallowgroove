@@ -1,0 +1,260 @@
+{
+  "chains": {
+    "0": [
+      {
+        "id": "mist-drone-eq",
+        "kind": "eq",
+        "values": {
+          "Low Cut": 165,
+          "Mid Frequency": 420,
+          "Mid": -2.5,
+          "High": 2.0
+        }
+      },
+      {
+        "id": "mist-drone-chorus",
+        "kind": "chorus",
+        "values": {
+          "Rate": 0.32,
+          "Depth": 3.4,
+          "Mix": 0.36
+        }
+      }
+    ],
+    "1": [
+      {
+        "id": "mist-piano-eq",
+        "kind": "eq",
+        "values": {
+          "Low Cut": 72,
+          "Mid Frequency": 330,
+          "Mid": -2.2,
+          "High": 1.8
+        }
+      },
+      {
+        "id": "mist-piano-sat",
+        "kind": "saturator",
+        "values": {
+          "Drive": 2.4,
+          "Output": -1.4,
+          "Mix": 0.42
+        }
+      }
+    ],
+    "2": [
+      {
+        "id": "mist-perc-eq",
+        "kind": "eq",
+        "values": {
+          "Low Cut": 32,
+          "Mid Frequency": 280,
+          "Mid": -3.0,
+          "High": 1.5
+        }
+      },
+      {
+        "id": "mist-perc-comp",
+        "kind": "compressor",
+        "values": {
+          "Threshold": -18,
+          "Ratio": 2.8,
+          "Attack": 18,
+          "Release": 95
+        }
+      }
+    ],
+    "3": [
+      {
+        "id": "mist-sub-eq",
+        "kind": "eq",
+        "values": {
+          "Low Cut": 28,
+          "Mid Frequency": 240,
+          "Mid": -3.5,
+          "High": -4.0
+        }
+      }
+    ],
+    "4": [
+      {
+        "id": "mist-bell-eq",
+        "kind": "eq",
+        "values": {
+          "Low Cut": 380,
+          "Mid Frequency": 1200,
+          "Mid": -1.0,
+          "High": 3.2
+        }
+      },
+      {
+        "id": "mist-bell-delay",
+        "kind": "delay",
+        "values": {
+          "Sync": 1,
+          "Division": 2,
+          "Feedback": 0.38,
+          "Mix": 0.34
+        }
+      }
+    ],
+    "5": [
+      {
+        "id": "mist-cello-eq",
+        "kind": "eq",
+        "values": {
+          "Low Cut": 95,
+          "Mid Frequency": 360,
+          "Mid": -1.8,
+          "High": 1.2
+        }
+      },
+      {
+        "id": "mist-cello-chorus",
+        "kind": "chorus",
+        "values": {
+          "Rate": 0.42,
+          "Depth": 2.4,
+          "Mix": 0.28
+        }
+      }
+    ],
+    "6": [
+      {
+        "id": "mist-fx-eq",
+        "kind": "eq",
+        "values": {
+          "Low Cut": 30,
+          "High": 2.4
+        }
+      },
+      {
+        "id": "mist-fx-filter",
+        "kind": "filter",
+        "values": {
+          "Cutoff": 1800,
+          "Depth": 1.4,
+          "Rate": 0.22
+        }
+      }
+    ],
+    "7": [
+      {
+        "id": "mist-hulusi-eq",
+        "kind": "eq",
+        "values": {
+          "Low Cut": 115,
+          "Mid Frequency": 520,
+          "Mid": -1.5,
+          "High": 2.2
+        }
+      },
+      {
+        "id": "mist-hulusi-granular",
+        "kind": "granular",
+        "values": {
+          "GrainSize": 195,
+          "Density": 0.78,
+          "Pitch": 12,
+          "Feedback": 0.46,
+          "Spread": 0.88,
+          "Mix": 0.16
+        }
+      }
+    ],
+    "8": [
+      {
+        "id": "mist-ghost-eq",
+        "kind": "eq",
+        "values": {
+          "Low Cut": 140,
+          "Mid Frequency": 680,
+          "Mid": -2.0,
+          "High": 2.8
+        }
+      },
+      {
+        "id": "mist-ghost-filter",
+        "kind": "filter",
+        "values": {
+          "Cutoff": 1100,
+          "Depth": 1.8,
+          "Rate": 0.14
+        }
+      },
+      {
+        "id": "mist-ghost-granular",
+        "kind": "granular",
+        "values": {
+          "GrainSize": 240,
+          "Density": 0.82,
+          "Pitch": 0,
+          "Feedback": 0.58,
+          "Spread": 0.92,
+          "Mix": 0.34
+        }
+      }
+    ],
+    "delay": [
+      {
+        "id": "return-delay",
+        "kind": "delay",
+        "values": {
+          "Sync": 1,
+          "Division": 2,
+          "Feedback": 0.44,
+          "Mix": 1.0
+        }
+      }
+    ],
+    "reverb": [
+      {
+        "id": "return-reverb",
+        "kind": "reverb",
+        "values": {
+          "Room": 0.90,
+          "Damping": 0.38,
+          "Pre-delay": 32,
+          "Mix": 1.0
+        }
+      }
+    ],
+    "master": [
+      {
+        "id": "master-sat",
+        "kind": "saturator",
+        "values": {
+          "Drive": 2.2,
+          "Output": -1.2,
+          "Mix": 0.35
+        }
+      },
+      {
+        "id": "master-comp",
+        "kind": "compressor",
+        "values": {
+          "Threshold": -14,
+          "Ratio": 2.2,
+          "Attack": 28,
+          "Release": 180
+        }
+      }
+    ]
+  },
+  "sends": [
+    { "delay": 0.24, "reverb": 0.54 },
+    { "delay": 0.18, "reverb": 0.42 },
+    { "delay": 0.14, "reverb": 0.16 },
+    { "delay": 0.00, "reverb": 0.08 },
+    { "delay": 0.34, "reverb": 0.50 },
+    { "delay": 0.16, "reverb": 0.52 },
+    { "delay": 0.40, "reverb": 0.62 },
+    { "delay": 0.28, "reverb": 0.48 },
+    { "delay": 0.44, "reverb": 0.68 }
+  ],
+  "buses": {
+    "delay": { "level": 0.56, "muted": false },
+    "reverb": { "level": 0.72, "muted": false },
+    "master": { "level": 0.90, "muted": false }
+  }
+}

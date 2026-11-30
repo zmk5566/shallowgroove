@@ -1,0 +1,20 @@
+import("stdfaust.lib");
+declare name "Kinetic Cyber Drums";
+freq = hslider("freq",65,20,20000,1);
+gain = hslider("gain",0.5,0,1,0.001);
+gate = button("gate");
+skin = hslider("Skin",0.45,0,1,0.001) : si.smoo;
+alloy = hslider("Alloy",0.4,0,1,0.001) : si.smoo;
+key = int(0.5+69+12*log(freq/440)/log(2));
+env(d) = en.adsr(0.0018,d,0.0001,d,gate);
+impact = no.noise : fi.bandpass(2,1350,3900);
+kick = (0.95*os.osc(48+95*env(0.037))+0.13*impact*env(0.015))*env(0.255);
+wire = no.noise : fi.bandpass(2,1000,3900+1900*skin);
+snare = (0.46*os.osc(173+62*env(0.027))+0.18*os.osc(318))*env(0.09)
+        +wire*(0.82*env(0.13)+0.23*(env(0.021) : @(int(ma.SR*0.019))));
+metal = os.osc(2133+170*alloy)*os.square(1571)+0.51*os.osc(3761)*os.square(2569);
+foil = (0.45*no.noise+0.37*metal) : fi.highpass(3,4800) : fi.lowpass(2,12000);
+hat = foil*((key==42)*0.65*env(0.042)+(key==46)*0.8*env(0.247));
+tom = (os.osc(94+134*env(0.085))+0.21*os.osc(223+351*env(0.062)))*env(0.185);
+center = ma.tanh((key==36)*kick+(key==38)*snare+(key==50)*tom);
+process = gain*(center+hat*0.79),gain*(center+hat);

@@ -1,0 +1,105 @@
+{
+  "project_id": "AcousmaticMist",
+  "locale_fallback": "zh-CN",
+  "tracks": [
+    {
+      "track_id": "mist-drone",
+      "title": {
+        "zh-CN": "OPN 共振峰云",
+        "en": "OPN Glass Formant Cloud"
+      },
+      "summary": {
+        "zh-CN": "对齐原声葫芦丝 +15 音分律制的双共振峰玻璃云，随段落演化打开声场。",
+        "en": "Dual-formant harmonic cloud tuned +15c."
+      }
+    },
+    {
+      "track_id": "mist-felt-epiano",
+      "title": {
+        "zh-CN": "坂本毛毡钢琴",
+        "en": "Sakamoto Felt Upright"
+      },
+      "summary": {
+        "zh-CN": "带毛毡锤击瞬态与木腔共振的立式钢琴，以留白点描构筑 G#m9 / Emaj7#11 和声。",
+        "en": "Intimate dampened felt upright piano."
+      }
+    },
+    {
+      "track_id": "mist-perc",
+      "title": {
+        "zh-CN": "Alva 微脉冲",
+        "en": "Alva Noto Micro-Pulse"
+      },
+      "summary": {
+        "zh-CN": "48Hz 纯净正弦低频脉冲、高频正弦点击与静电微粒，在第 8/12/16 小节加入精致碎拍过门。",
+        "en": "Architectural 48Hz sine sub-thumps and micro-fills."
+      }
+    },
+    {
+      "track_id": "mist-reed",
+      "title": {
+        "zh-CN": "深海模拟低频",
+        "en": "Warm Sub-Resonance Anchor"
+      },
+      "summary": {
+        "zh-CN": "温润折叠三角波与正弦基频锚定 G#1 / E1 / B1 / F#1 低音根基。",
+        "en": "Warm folded sub-bass anchor."
+      }
+    },
+    {
+      "track_id": "mist-bell-pluck",
+      "title": {
+        "zh-CN": "玻璃谐波点描",
+        "en": "Glass Harmonic Pluck"
+      },
+      "summary": {
+        "zh-CN": "第 11 小节随玻璃叮鸣 Cue 亮起，以高频五声点描与原声葫芦丝形成晶体呼应。",
+        "en": "Crystalline modal glass-harp pointillism entering at Bar 11."
+      }
+    },
+    {
+      "track_id": "mist-bowed-cello",
+      "title": {
+        "zh-CN": "低音擦弦共鸣",
+        "en": "Bowed Cello Swell"
+      },
+      "summary": {
+        "zh-CN": "第 9 小节潜入、第 13 小节情绪抬升、第 17–24 小节拉满叙事张力的温暖大提琴擦弦。",
+        "en": "Warm bowed cello counterpoint building tension from Bar 9 to 24."
+      }
+    },
+    {
+      "track_id": "mist-fx-transitions",
+      "title": {
+        "zh-CN": "幻听过门声效",
+        "en": "Acousmatic FX & Risers"
+      },
+      "summary": {
+        "zh-CN": "专职段落转折与第 9–13 小节微观情绪 Cue：低频下潜冲击、滤波气流吸气、B5 玻璃叮鸣、数据静电颤动与呼气消散。",
+        "en": "Dedicated transitions, risers, glass pings, and glitch cues."
+      }
+    },
+    {
+      "track_id": "mist-hulusi-audio",
+      "title": {
+        "zh-CN": "原声葫芦丝主奏",
+        "en": "Arranged Hulusi Lead (G#m)"
+      },
+      "summary": {
+        "zh-CN": "干净原声乐句与动机应答，实时经过 Faust 颗粒云自动化，在第 17–24 小节绽放高八度星云。",
+        "en": "Expressive real Hulusi phrases through automated live Granular FX."
+      }
+    },
+    {
+      "track_id": "mist-hulusi-acousmatic",
+      "title": {
+        "zh-CN": "葫芦丝幻听变形",
+        "en": "Hulusi Ghost & Micro-FX"
+      },
+      "summary": {
+        "zh-CN": "独立声场的倒放吸气、192kHz 无损降八度低音幽灵与 76BPM 碎拍微切片，配自动滤波与颗粒云独立演化。",
+        "en": "Dedicated acousmatic track for reverse swells, octave-down ghosts, and 76BPM micro-chops."
+      }
+    }
+  ]
+}

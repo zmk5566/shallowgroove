@@ -1,0 +1,149 @@
+{
+ "project_id": "PlazaArchipelagos",
+ "locale_fallback": "zh-CN",
+ "tracks": [
+  {
+   "track_id": "ap-sine",
+   "title": {
+    "zh-CN": "机器聆听",
+    "en": "Sine Listening"
+   },
+   "summary": {
+    "zh-CN": "在原声每个音后 45ms 用正弦点记录。",
+    "en": "Sine dots registering each Hulusi note."
+   }
+  },
+  {
+   "track_id": "ap-fm",
+   "title": {
+    "zh-CN": "MIDI 回应",
+    "en": "FM Reply"
+   },
+   "summary": {
+    "zh-CN": "由原声扒谱量化而来的 FM 数字回应。",
+    "en": "FM answer from transcribed Hulusi phrases."
+   }
+  },
+  {
+   "track_id": "ap-echo",
+   "title": {
+    "zh-CN": "回声复制",
+    "en": "Note Echo"
+   },
+   "summary": {
+    "zh-CN": "MIDI Note Echo 复制与空间散射。",
+    "en": "Note-echo copies scattered in stereo."
+   }
+  },
+  {
+   "track_id": "ap-kit",
+   "title": {
+    "zh-CN": "嘭恰恰数据鼓",
+    "en": "Ikeda Waltz Kit"
+   },
+   "summary": {
+    "zh-CN": "3/4 广场华尔兹的数据化骨架。",
+    "en": "3/4 oom-pah-pah rendered as data."
+   }
+  },
+  {
+   "track_id": "ap-sub",
+   "title": {
+    "zh-CN": "正弦低音",
+    "en": "Sine Sub"
+   },
+   "summary": {
+    "zh-CN": "泰山/广场低音基座。",
+    "en": "Pure sine sub."
+   }
+  },
+  {
+   "track_id": "ap-tape",
+   "title": {
+    "zh-CN": "磁带房间",
+    "en": "Tape Room"
+   },
+   "summary": {
+    "zh-CN": "磁带底噪、稀疏爆裂与房间空气。",
+    "en": "Tape hiss, crackle and room air."
+   }
+  },
+  {
+   "track_id": "ap-hulusi",
+   "title": {
+    "zh-CN": "原声葫芦丝 · Siuuuuu & Wuuuuu",
+    "en": "Real Hulusi, Siuuuuu & Wuuuuu"
+   },
+   "summary": {
+    "zh-CN": "真实葫芦丝乐句、高位俯冲 Siuuuuu~ 穿越、广场大合奏领奏与非调式 Wuuuuu 尾声。",
+    "en": "Real Hulusi lead, siuuuuu dive, plaza musicking lead, and non-MIDI wuuuuu coda."
+   }
+  },
+  {
+   "track_id": "ap-drums",
+   "title": {
+    "zh-CN": "鼓机与转场大鼓",
+    "en": "Drill & Cinematic Boom"
+   },
+   "summary": {
+    "zh-CN": "Bar 33-34 电影级 咚咚咚·咚×6 重击 + 赛博与广场鼓机。",
+    "en": "Cinematic booms + airy Aphex & plaza drum machine."
+   }
+  },
+  {
+   "track_id": "ap-acid",
+   "title": {
+    "zh-CN": "赛博酸性贝斯",
+    "en": "Cyber Acid Line"
+   },
+   "summary": {
+    "zh-CN": "赛博角色专属：B 小调赛博段 & 广场左侧 B 大调电子对位。",
+    "en": "Cyber character signature 303 acid voice."
+   }
+  },
+  {
+   "track_id": "ap-eplug",
+   "title": {
+    "zh-CN": "电子塞 · CyHulu",
+    "en": "CyHulu E-Plug"
+   },
+   "summary": {
+    "zh-CN": "将原声动机转为 B 自然小调演奏，广场大合奏回归 B 大调托举。",
+    "en": "Transforms Hulusi motifs into B Minor, then returns to B Major."
+   }
+  },
+  {
+   "track_id": "ap-strings",
+   "title": {
+    "zh-CN": "旗袍水墨弦乐",
+    "en": "Qipao Airy Strings"
+   },
+   "summary": {
+    "zh-CN": "旗袍角色专属：高把位东方抒情透明弦乐。",
+    "en": "Qipao character signature high-register airy strings."
+   }
+  },
+  {
+   "track_id": "ap-kawaii",
+   "title": {
+    "zh-CN": "卡哇伊八音盒晶片",
+    "en": "ACG Kawaii Chip Bell"
+   },
+   "summary": {
+    "zh-CN": "ACG 卡哇伊角色专属：25% 晶片方波 + 闪亮八音盒高频星光（偏右）。",
+    "en": "ACG Kawaii character voice: 8-bit pulse + music-box sparkle (right lane)."
+   }
+  },
+  {
+   "track_id": "ap-furry",
+   "title": {
+    "zh-CN": "福瑞弹跳拨弦",
+    "en": "Furry Bounce Pluck"
+   },
+   "summary": {
+    "zh-CN": "福瑞角色专属：Q弹共振玩具合成器切分律动（中低频微右）。",
+    "en": "Furry character voice: bouncy resonant toy-synth pluck."
+   }
+  }
+ ]
+}
