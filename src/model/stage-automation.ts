@@ -8,7 +8,7 @@ export const STAGE_SHADERS=['toon','dither-1bit','ink-outline','hologram','chrom
 export const STAGE_POST_STYLES=['toon','dither-ink','dither-color','cyber-glitch'] as const;
 export const STAGE_GUESTS=['none','ai-duet','plaza-build','plaza-full','remote-trio','office-party'] as const;
 export const STAGE_SPLITS=['off','manga-home','manga-cyber'] as const;
-export const STAGE_ACTIONS=['play','work-finish','toast','wave','sit-lonely','look-flyer','pickup-hulusi','row','listen','bow'] as const;
+export const STAGE_ACTIONS=['play','work-finish','toast','wave','sit-lonely','look-flyer','pickup-hulusi','row','listen','bow','row-loop','reveal'] as const;
 
 export interface StageControlSpec {
  address:string;

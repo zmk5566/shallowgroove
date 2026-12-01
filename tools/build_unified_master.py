@@ -22,11 +22,15 @@ RACKS = DEMO / "racks"
 DESC = ROOT / "track-descriptions"
 PATCHES = ROOT / "patches"
 
-PROLOGUE_TICKS = 14 * 1920      # 26,880 ticks (14 bars of 4/4 @ 76 BPM = 44.21s unhurried cinematic Prologue!)
+PROLOGUE_TICKS = 16 * 1920      # 30,720 ticks (14-bar cinematic Prologue + 2-bar rowing-in river lead-in @ 76 BPM = 50.53s!)
 PART1_SPAN = 31 * 1920          # 59,520 ticks (Part I Bars 1-31)
 OFFSET_P1 = PROLOGUE_TICKS
-OFFSET_P2 = PROLOGUE_TICKS + PART1_SPAN  # 86,400 ticks
+OFFSET_P2 = PROLOGUE_TICKS + PART1_SPAN  # 90,240 ticks
 ASSET_SR = 24000
+
+# Authentic 9-note B-key / G#m Hulusi scale matching CyHulu `fingering-map-v1.json`:
+# 5̣=F#4(66), 6̣=G#4(68), 7̣=A#4(70), 1=B4(71), 2=C#5(73), 3=D#5(75), 4=E5(76), 5=F#5(78), 6=G#5(80)
+HULUSI_SCALE_MIDI = np.array([66, 68, 70, 71, 73, 75, 76, 78, 80], dtype=np.int32)
 
 
 def bpm_norm(bpm: float) -> float:
@@ -40,19 +44,70 @@ def dedup_points(pts: list[dict]) -> list[dict]:
     return [{"tick": t, "value": v} for t, v in sorted(by_tick.items())]
 
 
-def extract_hulusi_note_lane(tracks: list[dict], assets: dict[str, dict]) -> list[tuple[int, float]]:
-    """Fast autocorrelation pitch tracker on real recorded Hulusi audio clips
-    (`mist-hulusi-audio` in Part I and `ap-hulusi` in Part II) so Alan's 7-hole
-    fingers move in real-time sync with the actual acoustic Hulusi performance!"""
+def build_tempo_segments(bpm_pts: list[dict]) -> list[tuple[int, float]]:
+    """Return sorted (tick, bpm) step segments for exact seconds-to-tick integration."""
+    segs: list[tuple[int, float]] = []
+    for pt in sorted(bpm_pts, key=lambda x: int(x["tick"])):
+        t = int(pt["tick"])
+        bpm = 60.0 + float(pt["value"]) * 140.0
+        if segs and segs[-1][0] == t:
+            segs[-1] = (t, bpm)
+        else:
+            segs.append((t, bpm))
+    return segs or [(0, 76.0)]
+
+
+def advance_tick_by_seconds(start_tick: int, delta_sec: float, tempo_segs: list[tuple[int, float]]) -> int:
+    """Integrate exact elapsed audio seconds across piece tempo changes (76 / 120->136->122->110 BPM)."""
+    if delta_sec <= 0.0:
+        return start_tick
+    rem_sec = delta_sec
+    cur_tick = float(start_tick)
+    # Find active segment containing start_tick
+    idx = 0
+    for i, (seg_tick, _) in enumerate(tempo_segs):
+        if seg_tick <= start_tick:
+            idx = i
+        else:
+            break
+    while rem_sec > 1e-9:
+        bpm = tempo_segs[idx][1]
+        tps = (bpm / 60.0) * 480.0
+        if idx + 1 < len(tempo_segs):
+            next_tick = float(tempo_segs[idx + 1][0])
+            ticks_left = max(0.0, next_tick - cur_tick)
+            sec_left = ticks_left / tps
+            if rem_sec <= sec_left:
+                cur_tick += rem_sec * tps
+                rem_sec = 0.0
+            else:
+                cur_tick = next_tick
+                rem_sec -= sec_left
+                idx += 1
+        else:
+            cur_tick += rem_sec * tps
+            rem_sec = 0.0
+    return int(round(cur_tick))
+
+
+def extract_hulusi_note_lane(
+    tracks: list[dict],
+    assets: dict[str, dict],
+    tempo_segs: list[tuple[int, float]],
+) -> list[tuple[int, float]]:
+    """Melody-band pitch tracker on the user's real recorded Hulusi audio clips
+    (`mist-hulusi-audio` in Part I and `ap-hulusi` in Part II):
+    1. 4th-order 330-1150 Hz bandpass rejects the low drone pipe & breath rumble
+    2. High-res FFT fundamental + subharmonic check prevents 2nd-harmonic octave jumps
+    3. 5-frame median smoothing eliminates tongue-attack glitches
+    4. Snaps strictly to the authentic 9-note B-key/G#m Hulusi scale [66..80]
+    5. Uses exact multi-tempo integration so Part II fingering stays 100% locked!"""
     pts: list[tuple[int, float]] = [(0, 0.0)]
     target_ids = {"mist-hulusi-audio", "ap-hulusi"}
     for tr in tracks:
         if tr.get("id") not in target_ids:
             continue
-        is_p1 = tr.get("id") == "mist-hulusi-audio"
-        bpm = 76.0 if is_p1 else 120.0
-        ticks_per_sec = (bpm / 60.0) * 480.0
-        for clip in tr.get("audioClips", []):
+        for clip in sorted(tr.get("audioClips", []), key=lambda c: int(c.get("startTick", 0))):
             asset = assets.get(clip.get("assetId", ""))
             if not asset or not asset.get("pcm"):
                 continue
@@ -67,54 +122,83 @@ def extract_hulusi_note_lane(tracks: list[dict], assets: dict[str, dict]) -> lis
             i0 = max(0, int(offset_sec * sr))
             i1 = min(len(raw), int((offset_sec + dur_sec) * sr))
             seg = raw[i0:i1]
-            if len(seg) < int(0.06 * sr):
+            if len(seg) < int(0.08 * sr):
                 continue
 
-            hop = int(0.14 * sr)
-            win = int(0.09 * sr)
-            min_lag = max(1, int(sr / 920.0))   # ~A#5
-            max_lag = min(win // 2, int(sr / 210.0))  # ~G#3
+            # Isolate the melody pipe (F#4=370Hz .. G#5=831Hz), rejecting the lower drone pipe!
+            bp = sosfilt(butter(4, [330.0, 1150.0], btype="bandpass", fs=sr, output="sos"), seg)
+            win = int(0.075 * sr)
+            hop = int(0.055 * sr)
+            nfft = 1 << int(np.ceil(np.log2(win * 4)))
+            freqs = np.fft.rfftfreq(nfft, 1.0 / sr)
+            band_mask = (freqs >= 340.0) & (freqs <= 980.0)
+            window = np.hanning(win)
+
+            raw_frames: list[tuple[float, int]] = []
+            for pos in range(0, len(bp) - win, hop):
+                fr = bp[pos:pos + win] * window
+                rms = float(np.sqrt(np.mean(fr * fr)))
+                t_sec = (pos + win * 0.5) / sr
+                if rms < 0.011:
+                    raw_frames.append((t_sec, 0))
+                    continue
+                spec = np.abs(np.fft.rfft(fr, n=nfft))
+                masked = spec * band_mask
+                peak_idx = int(np.argmax(masked))
+                peak_mag = float(masked[peak_idx])
+                mean_mag = float(np.mean(spec[band_mask])) + 1e-9
+                # Reject unvoiced breath noise (low spectral tonality)
+                if peak_mag / mean_mag < 4.5:
+                    raw_frames.append((t_sec, 0))
+                    continue
+                f0 = float(freqs[peak_idx])
+                # Subharmonic guard: if f0/2 has a strong peak inside melody range, prefer fundamental
+                if f0 > 680.0:
+                    half_mask = (freqs >= f0 * 0.475) & (freqs <= f0 * 0.525) & band_mask
+                    if np.any(half_mask):
+                        half_idx = int(np.argmax(spec * half_mask))
+                        if float(spec[half_idx]) > 0.28 * peak_mag:
+                            f0 = float(freqs[half_idx])
+                midi_f = 69.0 + 12.0 * np.log2(f0 / 440.0)
+                # Snap to nearest authentic 9-note B-key / G#m Hulusi pitch
+                nearest = int(HULUSI_SCALE_MIDI[int(np.argmin(np.abs(HULUSI_SCALE_MIDI - midi_f)))])
+                raw_frames.append((t_sec, nearest))
+
+            # 5-frame median smoothing over voiced runs to eliminate single-frame transient glitches
+            smoothed: list[tuple[float, int]] = []
+            n_fr = len(raw_frames)
+            for idx_f, (t_sec, m) in enumerate(raw_frames):
+                if m == 0:
+                    smoothed.append((t_sec, 0))
+                    continue
+                lo = max(0, idx_f - 2)
+                hi = min(n_fr, idx_f + 3)
+                voiced = [raw_frames[j][1] for j in range(lo, hi) if raw_frames[j][1] > 0]
+                med = int(np.median(voiced)) if voiced else m
+                nearest = int(HULUSI_SCALE_MIDI[int(np.argmin(np.abs(HULUSI_SCALE_MIDI - med)))])
+                smoothed.append((t_sec, nearest))
+
             prev_midi = 0
-            for pos in range(0, len(seg) - win, hop):
-                frame = seg[pos:pos + win]
-                rms = float(np.sqrt(np.mean(frame * frame)))
-                tick = start_tick + int((pos / sr) * ticks_per_sec)
-                if rms < 0.025:
-                    if prev_midi != 0:
-                        pts.append((tick, 0.0))
-                        prev_midi = 0
-                    continue
-                frame = frame - np.mean(frame)
-                corr = np.correlate(frame, frame, mode="full")[win - 1:]
-                if corr[0] <= 1e-8:
-                    continue
-                corr /= corr[0]
-                sub = corr[min_lag:max_lag]
-                if len(sub) == 0:
-                    continue
-                best_idx = int(np.argmax(sub))
-                if sub[best_idx] < 0.38:
-                    continue
-                freq = sr / float(min_lag + best_idx)
-                midi = int(round(69.0 + 12.0 * np.log2(freq / 440.0)))
-                midi = max(55, min(81, midi))
+            for t_sec, midi in smoothed:
+                tick = advance_tick_by_seconds(start_tick, t_sec, tempo_segs)
                 if midi != prev_midi:
-                    pts.append((tick, midi / 127.0))
+                    pts.append((tick, midi / 127.0 if midi > 0 else 0.0))
                     prev_midi = midi
-            end_clip_tick = start_tick + int((len(seg) / sr) * ticks_per_sec)
+            end_clip_tick = advance_tick_by_seconds(start_tick, len(seg) / sr, tempo_segs)
             if prev_midi != 0:
                 pts.append((end_clip_tick, 0.0))
     return pts
 
 
-def make_prologue_sfx(dur_sec: float = 44.21, sr: int = ASSET_SR) -> dict:
-    """Synthesize a calm, unhurried 44.21s (14 bars @ 76 BPM) cinematic ambient SFX bed:
+def make_prologue_sfx(dur_sec: float = 50.53, sr: int = ASSET_SR) -> dict:
+    """Synthesize a calm, unhurried 50.53s (16 bars @ 76 BPM) cinematic ambient SFX bed:
     0.0-7.8s  : Shot 1 — Quiet office hum, light keyboard clicks, laptop close snap + gentle sigh
     7.9-17.3s : Shot 2 — Warm retirement party room glow + festive glass clinks
     17.4-22.0s: Shot 3 — Farewell applause fade + receding footsteps + soft wooden door-close thud
     22.1-31.5s: Shot 4-5 — Quiet dusk room tone (Still Cake & Cups + Indigo City Sunset-to-Moonrise Window)
     31.6-41.8s: Shot 6-7 — Lonely apartment room tone + 1Hz wall-clock tick-tock + soft flyer paper rustle
-    42.0-44.2s: Breath of silence & gentle fade-to-black before Part I Ultra-Wide Solo Boat!"""
+    42.0-44.2s: Breath of silence & fade-to-black
+    44.2-50.5s: Bars 15-16 — Tranquil misty river lapping + 2 soft wooden oar strokes as Alan rows in!"""
     n = int(dur_sec * sr)
     t = np.arange(n, dtype=np.float64) / sr
     rng = np.random.default_rng(2026)
@@ -190,6 +274,24 @@ def make_prologue_sfx(dur_sec: float = 44.21, sr: int = ASSET_SR) -> dict:
         rustle = sosfilt(butter(2, [2200, 5800], btype="bandpass", fs=sr, output="sos"), rng.standard_normal(p_len))
         rustle *= np.sin(np.pi * tp / 0.5) ** 1.5
         y[p_idx:p_idx + p_len] += 0.08 * rustle
+
+    # 6. Bars 15-16 (44.6s - 50.5s): Tranquil misty river lapping + 2 gentle wooden oar dips during Alan's row-loop intro!
+    river_env = np.clip((t - 44.4) / 1.2, 0, 1) * np.clip((dur_sec - t) / 0.8, 0, 1)
+    lap_lfo = 0.65 + 0.35 * np.sin(2 * np.pi * 0.38 * t)
+    water = sosfilt(butter(2, [190, 950], btype="bandpass", fs=sr, output="sos"), rng.standard_normal(n))
+    water /= max(float(np.max(np.abs(water))), 1e-6)
+    y += 0.048 * water * river_env * lap_lfo
+
+    for oar_t in [45.6, 48.35]:
+        o_idx = int(oar_t * sr)
+        o_len = min(n - o_idx, int(1.15 * sr))
+        if o_len > 0:
+            to = np.arange(o_len) / sr
+            # Soft wooden water-entry splash + warm low hull resonance
+            splash = sosfilt(butter(2, [340, 1650], btype="bandpass", fs=sr, output="sos"), rng.standard_normal(o_len))
+            splash_env = np.sin(np.pi * np.clip(to / 1.1, 0, 1)) ** 1.4 * np.exp(-to * 1.35)
+            hull = np.sin(2 * np.pi * (112.0 * np.exp(-to * 6.0) + 58.0) * to) * np.exp(-to * 9.5)
+            y[o_idx:o_idx + o_len] += 0.095 * splash * splash_env + 0.06 * hull
 
     # Clean edge fades & pack PCM16
     fi, fo = int(0.05 * sr), int(0.6 * sr)
@@ -273,7 +375,19 @@ def main() -> None:
         ln["points"] = dedup_points([{"tick": int(pt["tick"]) + OFFSET_P1, "value": pt["value"]} for pt in ln["points"]])
         track_lanes.append(ln)
 
-    # Build cohesive 8-bar Prologue (0..OFFSET_P1) + Part I Solo Boat (OFFSET_P1..OFFSET_P2) UE-Sequencer Stage lanes!
+    # Extract exact piece tempo map (76 BPM Prologue+Part I, then Part II 120->136->122->110 BPM) BEFORE pitch extraction!
+    p2_bpm_pts = []
+    for lane in p2_lanes:
+        if lane.get("trackId") == "master" and lane.get("device") == "mixer" and lane.get("address") == "bpm":
+            p2_bpm_pts = [{"tick": int(pt["tick"]) + OFFSET_P2, "value": pt["value"]} for pt in lane["points"]]
+            break
+    unified_bpm_pts = [
+        {"tick": 0, "value": bpm_norm(76.0)},
+        {"tick": OFFSET_P2 - 1, "value": bpm_norm(76.0)},
+    ] + p2_bpm_pts
+    tempo_segs = build_tempo_segments(unified_bpm_pts)
+
+    # Build cohesive 14-bar Prologue + 2-bar River Rowing Intro (0..OFFSET_P1) + Part I Solo Boat (OFFSET_P1..OFFSET_P2)!
     def mk_stage(lid, addr, label, lo, hi, pts, step=1, interp="step"):
         return {
             "id": lid, "trackId": "master", "device": "stage", "address": addr, "label": label,
@@ -284,14 +398,14 @@ def main() -> None:
     # Enum indices (matching src/model/stage-automation.ts):
     # world  (0..12): 0=river, 1=yunnan, 3=kl-home, 11=retirement-party, 12=office-desk
     # camera (0..15): 0=hero, 1=orbit, 2=fingering, 8=office-desk, 9=party-wide, 10=party-farewell, 11=lonely-room, 12=flyer-closeup, 13=cake-pillow, 14=window-timelapse, 15=boat-distant
-    # action (0..9) : 0=play, 1=work-finish, 2=toast, 3=wave, 4=sit-lonely, 5=look-flyer, 6=pickup-hulusi, 7=row, 8=listen, 9=bow
+    # action (0..11): 0=play, 1=work-finish, 2=toast, 3=wave, 4=sit-lonely, 5=look-flyer, 6=pickup-hulusi, 7=row, 8=listen, 9=bow, 10=row-loop, 11=reveal
     # guests (0..5) : 0=none, 1=ai-duet, 2=plaza-build, 3=plaza-full, 4=remote-trio, 5=office-party
     p1_stage_seed = [
         mk_stage("stage-world", "world", "Stage · 场景 World", 0, 12, [
             (0, 12/12),                          # Bar 1-2.5 (0:00-0:07.9): Shot 1 Last Day at Office!
             (int(2.5 * 1920), 11/12),            # Bar 2.5-10 (0:07.9-0:31.6): Office Party -> Farewell -> Still Cake -> Indigo Window!
-            (10 * 1920, 3/12),                   # Bar 10-14 (0:31.6-0:44.2): Lonely Home -> Flyer Hold -> Fade-to-Black!
-            (OFFSET_P1, 0/12),                   # Part I Bar 1: Vast Empty Xuan River -> Tiny Solo Boat Sailing In!
+            (10 * 1920, 3/12),                   # Bar 10-14 (0:31.6-0:44.2): Lonely Home -> Flyer Hold -> Breath-Black Fade!
+            (14 * 1920, 0/12),                   # Bar 15-16 (0:44.2-0:50.5): 3-Layer Ink-Wash River -> Alan rows in -> reveals CyHulu!
             (OFFSET_P1 + 16 * 1920, 1/12),       # Part I Bar 17: Yunnan Bamboo Dawn
             (OFFSET_P1 + 26 * 1920, 0/12),       # Part I Bar 27: Calm Ink River mist
         ]),
@@ -303,9 +417,9 @@ def main() -> None:
             (int(8.5 * 1920), 14/15),            # Bar 8.5-10 (4.7s): Pillow Shot B — Soft Indigo Sun-to-Moon Window!
             (10 * 1920, 11/15),                  # Bar 10-12 (6.3s): lonely-room (Slow Pan-Down from night window to Alan)
             (12 * 1920, 12/15),                  # Bar 12-14 (6.3s): flyer-closeup (Unhurried Push-In & Quiet Hold -> Fade-to-Black!)
-            (OFFSET_P1, 15/15),                  # Part I Bar 1-4 (12.6s): boat-distant (Ultra-Wide Xuan Landscape -> Tiny Alan Rows In!)
-            (OFFSET_P1 + 4 * 1920, 0/15),        # Part I Bar 5-8: hero (Medium Solo Boat)
-            (OFFSET_P1 + 8 * 1920, 2/15),        # Part I Bar 9-16: fingering (3/4 close-up on hands & 7 holes!)
+            (14 * 1920, 15/15),                  # Bar 15-16.75 (~5.5s): boat-distant (High-diagonal reed sweep -> tiny Alan rows in!)
+            (int(15.75 * 1920), 0/15),           # Bar 16.75 -> Part I Bar 5: hero (Smooth push-in as Alan lays oar down & lifts CyHulu!)
+            (OFFSET_P1 + 4 * 1920, 2/15),        # Part I Bar 5-16: fingering (3/4 close-up on authentic 7-hole finger work!)
             (OFFSET_P1 + 16 * 1920, 1/15),       # Part I Bar 17-25: orbit (Yunnan bamboo valley dawn breakthrough!)
             (OFFSET_P1 + 25 * 1920, 0/15),       # Part I Bar 26-31: hero (serene ink river resolution)
         ]),
@@ -317,25 +431,26 @@ def main() -> None:
             (int(8.5 * 1920), 1.0),              # Clean Film Cut into Soft Indigo City Window!
             (10 * 1920, 0.0),                    # Smooth (swapped behind fade-to-black into Lonely Room!)
             (12 * 1920, 0.0),                    # Smooth Push-In from Lonely Room -> Flyer Hold!
-            (OFFSET_P1, 0.0),                    # Breath-Black Fade into Ultra-Wide Distant Solo Boat!
+            (14 * 1920, 0.0),                    # Breath-Black Fade into 3-Layer Shanshui River & Rowing Intro!
         ]),
-        mk_stage("stage-action", "action", "Stage · 动作 Action", 0, 9, [
-            (0, 1/9),                            # Bar 1-2.5: work-finish (Last Day at Office)
-            (int(2.5 * 1920), 2/9),              # Bar 2.5-5.5: toast (Retirement Party — cup, NO Hulusi!)
-            (int(5.5 * 1920), 3/9),              # Bar 5.5-10: wave (Farewell Transition)
-            (10 * 1920, 4/9),                    # Bar 10-12: sit-lonely (Legless bow-slump posture)
-            (12 * 1920, 5/9),                    # Bar 12-14: look-flyer (Quiet contemplation -> Fade-to-Black!)
-            (OFFSET_P1, 7/9),                    # Part I Bar 1-4: row (Tiny Alan rowing in across vast ink river!)
-            (OFFSET_P1 + 4 * 1920, 0/9),         # Part I Bar 5+: play (Playing CyHulu!)
+        mk_stage("stage-action", "action", "Stage · 动作 Action", 0, 11, [
+            (0, 1/11),                           # Bar 1-2.5: work-finish (Last Day at Office)
+            (int(2.5 * 1920), 2/11),             # Bar 2.5-5.5: toast (Retirement Party — upright cup, rounded hands!)
+            (int(5.5 * 1920), 3/11),             # Bar 5.5-10: wave (Farewell Transition)
+            (10 * 1920, 4/11),                   # Bar 10-12: sit-lonely (Legless bow-slump posture)
+            (12 * 1920, 5/11),                   # Bar 12-14: look-flyer (Quiet contemplation -> Breath-Black Fade!)
+            (14 * 1920, 10/11),                  # Bar 15-16.75: row-loop (Seamless infinite rowing across 3-layer Shanshui river!)
+            (int(15.75 * 1920), 11/11),          # Bar 16.75 -> Part I Bar 1.45 (2.2s): reveal (Lays oar down & lifts CyHulu cleanly!)
+            (OFFSET_P1 + 864, 0/11),             # Part I Bar 1.45 (0.16s before 1st D#5 note at +960!): play (CyHulu already at lips!)
             # Part II Bars 5-12: Home AI Duet call-and-response (Alan plays vs listens!)
-            (OFFSET_P2 + 4 * 1440, 0/9),         # Bar 5: Alan plays
-            (OFFSET_P2 + 6 * 1440, 8/9),         # Bar 7: Alan listens to AI reply!
-            (OFFSET_P2 + 8 * 1440, 0/9),         # Bar 9: Alan plays answer!
-            (OFFSET_P2 + 10 * 1440, 8/9),        # Bar 11: Alan listens to AI!
-            (OFFSET_P2 + 12 * 1440, 0/9),        # Bar 13+: Play together through Split Fiction, Relay & Reunion!
+            (OFFSET_P2 + 4 * 1440, 0/11),        # Bar 5: Alan plays
+            (OFFSET_P2 + 6 * 1440, 8/11),        # Bar 7: Alan listens to AI reply!
+            (OFFSET_P2 + 8 * 1440, 0/11),        # Bar 9: Alan plays answer!
+            (OFFSET_P2 + 10 * 1440, 8/11),       # Bar 11: Alan listens to AI!
+            (OFFSET_P2 + 12 * 1440, 0/11),       # Bar 13+: Play together through Split Fiction, Relay & Reunion!
             # Part II Finale Curtain Call (Bars 111-114)
-            (OFFSET_P2 + 110 * 1440, 9/9),       # Bar 111: Graceful bow on solo boat
-            (OFFSET_P2 + 112 * 1440, 3/9),       # Bar 113: Warm curtain-call wave!
+            (OFFSET_P2 + 110 * 1440, 9/11),      # Bar 111: Graceful bow on solo boat
+            (OFFSET_P2 + 112 * 1440, 3/11),      # Bar 113: Warm curtain-call wave!
         ]),
         mk_stage("stage-variant", "variant", "Stage · 角色 Variant", 0, 10, [
             (0, 0/10),                           # alan throughout Prologue & Part I!
@@ -350,7 +465,7 @@ def main() -> None:
             (0, 0/5),                            # none (alone at office desk)
             (int(2.5 * 1920), 5/5),              # office-party (2 understated neutral colleagues holding cups!)
             (int(5.5 * 1920), 0/5),              # none (colleagues wave & walk out during farewell!)
-            (OFFSET_P1, 0/5),                    # none throughout ALL of Part I (Alan practices alone on the boat!)
+            (14 * 1920, 0/5),                    # none throughout ALL of River Intro & Part I (Alan practices alone!)
         ]),
         mk_stage("stage-split", "split", "Stage · 分屏 Split", 0, 2, [(0, 0/2)]),
         mk_stage("stage-split-angle", "splitAngle", "Stage · 分屏角度 SplitAngle", -90, 90, [
@@ -364,7 +479,7 @@ def main() -> None:
             (OFFSET_P2 + 47 * 1440, (-18 + 90) / 180.0),   # Bar 48: swing -18 deg!
             (OFFSET_P2 + 48 * 1440, 0.5),                  # Bar 49: return 0 deg
         ], 1, "linear"),
-        mk_stage("stage-note", "note", "Stage · 葫芦丝指法音高 Note", 0, 127, extract_hulusi_note_lane(tracks, assets)),
+        mk_stage("stage-note", "note", "Stage · 葫芦丝指法音高 Note", 0, 127, extract_hulusi_note_lane(tracks, assets, tempo_segs)),
         mk_stage("stage-distortion", "distortion", "Stage · 鱼眼畸变 Distortion", -0.2, 0.85, [(0, 0.19)], 0.01, "linear"),
         mk_stage("stage-chromatic", "chromatic", "Stage · RGB色差 Chromatic", 0.0, 0.03, [(0, 0.0)], 0.001, "linear"),
         mk_stage("stage-flash", "invertFlash", "Stage · 闪白反相 Flash", 0.0, 1.0, [(0, 0.0)], 0.01, "linear"),
