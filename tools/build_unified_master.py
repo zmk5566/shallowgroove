@@ -311,22 +311,23 @@ def main() -> None:
         mk_stage("stage-camera", "camera", "Stage · 镜头 Camera", 0, 12, [
             (0, 8/12),                           # office-desk (MCU)
             (2 * 1920, 9/12),                    # party-wide (WS warm)
-            (4 * 1920, 10/12),                   # party-farewell (Dolly Out)
-            (5 * 1920, 11/12),                   # lonely-room (Low Wide cold)
-            (int(6.5 * 1920), 12/12),            # flyer-closeup (ECU desk flyer -> tilt up pickup!)
+            (4 * 1920, 10/12),                   # party-farewell (Smooth Dolly Out)
+            (5 * 1920, 11/12),                   # lonely-room (Low Wide cold, veiled behind fade-to-black!)
+            (int(6.25 * 1920), 12/12),           # flyer-closeup (Smooth cinematic push-in onto desk flyer!)
+            (int(7.25 * 1920), 8/12),            # office-desk MCU (Smooth pull-back/tilt-up onto Alan lifting CyHulu!)
             (OFFSET_P1, 0/12),                   # hero (Solo Boat rowing out into ink river mist)
             (OFFSET_P1 + 8 * 1920, 2/12),        # fingering (3/4 close-up on hands & 7 holes!)
             (OFFSET_P1 + 16 * 1920, 1/12),       # orbit (Yunnan bamboo valley dawn breakthrough!)
             (OFFSET_P1 + 25 * 1920, 0/12),       # hero (serene ink river resolution)
         ]),
         mk_stage("stage-camera-cut", "cameraCut", "Stage · 切镜 CameraCut", 0, 1, [
-            (0, 1.0),                            # Hard cut into Office
-            (2 * 1920, 1.0),                     # Hard cut into Warm Party!
+            (0, 1.0),                            # Start clean on Office
+            (2 * 1920, 0.0),                     # Smooth (swapped behind warm dissolve veil!)
             (4 * 1920, 0.0),                     # Smooth Dolly Out for Farewell!
-            (5 * 1920, 1.0),                     # Hard cut into Cold Lonely Room!
-            (int(6.5 * 1920), 1.0),              # Hard cut into Flyer Close-Up!
-            (int(7.25 * 1920), 0.0),             # Smooth Tilt Up while picking up CyHulu!
-            (OFFSET_P1, 0.0),                    # Smooth filmic glide into Part I Solo Boat
+            (5 * 1920, 0.0),                     # Smooth (swapped behind fade-to-black veil!)
+            (int(6.25 * 1920), 0.0),             # Smooth cinematic Push-In from Lonely Room -> Flyer ECU!
+            (int(7.25 * 1920), 0.0),             # Smooth Pull-Back & Tilt-Up as Alan lifts CyHulu!
+            (OFFSET_P1, 0.0),                    # Smooth Xuan-mist dissolve into Part I Solo Boat!
         ]),
         mk_stage("stage-action", "action", "Stage · 动作 Action", 0, 9, [
             (0, 1/9),                            # work-finish (Last Day at Office)
