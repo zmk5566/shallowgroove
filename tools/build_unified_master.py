@@ -22,10 +22,10 @@ RACKS = DEMO / "racks"
 DESC = ROOT / "track-descriptions"
 PATCHES = ROOT / "patches"
 
-PROLOGUE_TICKS = 10 * 1920      # 19,200 ticks (10 bars of 4/4 @ 76 BPM = 31.58s cinematic Prologue with Pillow Shots!)
+PROLOGUE_TICKS = 14 * 1920      # 26,880 ticks (14 bars of 4/4 @ 76 BPM = 44.21s unhurried cinematic Prologue!)
 PART1_SPAN = 31 * 1920          # 59,520 ticks (Part I Bars 1-31)
 OFFSET_P1 = PROLOGUE_TICKS
-OFFSET_P2 = PROLOGUE_TICKS + PART1_SPAN  # 78,720 ticks
+OFFSET_P2 = PROLOGUE_TICKS + PART1_SPAN  # 86,400 ticks
 ASSET_SR = 24000
 
 
@@ -107,51 +107,50 @@ def extract_hulusi_note_lane(tracks: list[dict], assets: dict[str, dict]) -> lis
     return pts
 
 
-def make_prologue_sfx(dur_sec: float = 31.58, sr: int = ASSET_SR) -> dict:
-    """Synthesize a tasteful 25.26s (8 bars @ 76 BPM) cinematic ambient SFX bed:
-    0.0-6.2s  : Shot 1 — Quiet office hum, light keyboard clicks, laptop close snap + gentle sigh
-    6.3-12.5s : Shot 2 — Warm retirement party room glow + festive glass clinks
-    12.6-15.7s: Shot 3 — Farewell applause fade + receding footsteps + soft wooden door-close thud
-    15.8-21.5s: Shot 4 — Empty home room tone + gentle 1Hz wall-clock tick-tock
-    21.6-25.2s: Shot 5-6 — Crisp paper flyer rustle + warm CyHulu glass chime awakening into Part I!"""
+def make_prologue_sfx(dur_sec: float = 44.21, sr: int = ASSET_SR) -> dict:
+    """Synthesize a calm, unhurried 44.21s (14 bars @ 76 BPM) cinematic ambient SFX bed:
+    0.0-7.8s  : Shot 1 — Quiet office hum, light keyboard clicks, laptop close snap + gentle sigh
+    7.9-17.3s : Shot 2 — Warm retirement party room glow + festive glass clinks
+    17.4-22.0s: Shot 3 — Farewell applause fade + receding footsteps + soft wooden door-close thud
+    22.1-31.5s: Shot 4-5 — Quiet dusk room tone (Still Cake & Cups + Indigo City Sunset-to-Moonrise Window)
+    31.6-41.8s: Shot 6-7 — Lonely apartment room tone + 1Hz wall-clock tick-tock + soft flyer paper rustle
+    42.0-44.2s: Breath of silence & gentle fade-to-black before Part I Ultra-Wide Solo Boat!"""
     n = int(dur_sec * sr)
     t = np.arange(n, dtype=np.float64) / sr
     rng = np.random.default_rng(2026)
     y = np.zeros(n, dtype=np.float64)
 
-    # 1. Office Last Day (0.0 - 6.2s): subtle HVAC room tone + soft keyboard clicks + laptop lid close at 4.9s
-    office_env = np.clip((t - 0.0) / 0.4, 0, 1) * np.clip((6.2 - t) / 0.35, 0, 1)
+    # 1. Office Last Day (0.0 - 7.8s)
+    office_env = np.clip((t - 0.0) / 0.4, 0, 1) * np.clip((7.8 - t) / 0.4, 0, 1)
     hvac = sosfilt(butter(2, [120, 420], btype="bandpass", fs=sr, output="sos"), rng.standard_normal(n))
     hvac /= max(float(np.max(np.abs(hvac))), 1e-6)
-    y += 0.03 * hvac * office_env
+    y += 0.028 * hvac * office_env
 
-    for tc in [0.65, 0.84, 1.02, 1.25, 1.55, 1.72, 1.91, 2.35, 2.52, 2.71, 2.94, 3.15, 3.65, 3.85]:
+    for tc in [0.85, 1.04, 1.24, 1.52, 1.85, 2.04, 2.25, 2.75, 2.94, 3.16, 3.42, 3.68, 4.15, 4.38, 4.62, 5.15]:
         idx = int(tc * sr)
         ln = min(n - idx, int(0.035 * sr))
         if ln > 0:
             tt = np.arange(ln) / sr
             click = sosfilt(butter(2, [1600, 4200], btype="bandpass", fs=sr, output="sos"), rng.standard_normal(ln)) * np.exp(-tt * 140.0)
-            y[idx:idx + ln] += 0.14 * click
+            y[idx:idx + ln] += 0.13 * click
 
-    # Laptop lid soft snap at 4.85s
-    lid_idx = int(4.85 * sr)
+    lid_idx = int(6.2 * sr)
     lid_len = min(n - lid_idx, int(0.18 * sr))
     if lid_len > 0:
         tl = np.arange(lid_len) / sr
         snap = np.sin(2 * np.pi * (160.0 * np.exp(-tl * 26.0) + 65.0) * tl) * np.exp(-tl * 34.0)
-        y[lid_idx:lid_idx + lid_len] += 0.24 * snap
+        y[lid_idx:lid_idx + lid_len] += 0.22 * snap
 
-    # 2. Warm retirement party room glow (6.3 - 14.5s, fading during Shot 3 farewell)
-    party_env = np.clip((t - 6.3) / 0.5, 0, 1) * np.clip((14.8 - t) / 2.2, 0, 1)
+    # 2. Warm retirement party room glow (7.9 - 21.0s, gently fading during Shot 3 farewell)
+    party_env = np.clip((t - 7.9) / 0.6, 0, 1) * np.clip((21.4 - t) / 3.2, 0, 1)
     noise = rng.standard_normal(n)
     sos_party = butter(2, [280, 1600], btype="bandpass", fs=sr, output="sos")
     murmur = sosfilt(sos_party, noise)
     murmur /= max(float(np.max(np.abs(murmur))), 1e-6)
-    lfo = 0.65 + 0.35 * np.sin(2 * np.pi * 0.6 * t)
-    y += 0.14 * murmur * party_env * lfo
+    lfo = 0.65 + 0.35 * np.sin(2 * np.pi * 0.55 * t)
+    y += 0.13 * murmur * party_env * lfo
 
-    # Festive warm bell/glass clink chimes (B4, D#5, F#5, B5)
-    for tc, f0, amp in [(7.1, 1480.0, 0.11), (8.4, 1975.5, 0.09), (9.8, 1244.5, 0.10), (11.1, 2489.0, 0.08), (12.1, 1864.7, 0.09)]:
+    for tc, f0, amp in [(9.0, 1480.0, 0.10), (10.8, 1975.5, 0.08), (12.6, 1244.5, 0.09), (14.4, 2489.0, 0.07), (16.2, 1864.7, 0.08)]:
         idx = int(tc * sr)
         ln = min(n - idx, int(0.9 * sr))
         if ln > 0:
@@ -159,53 +158,41 @@ def make_prologue_sfx(dur_sec: float = 31.58, sr: int = ASSET_SR) -> dict:
             clink = (np.sin(2 * np.pi * f0 * tt) + 0.45 * np.sin(2 * np.pi * f0 * 2.41 * tt)) * np.exp(-tt * 7.5)
             y[idx:idx + ln] += amp * clink
 
-    # 3. Soft wooden door-close thud at 15.25s (end of Shot 3 farewell transition)
-    d_idx = int(15.25 * sr)
+    # 3. Soft wooden door-close thud at 21.6s (end of Shot 3 farewell transition -> Still Cake & Window Pillow Shots)
+    d_idx = int(21.6 * sr)
     d_len = min(n - d_idx, int(0.35 * sr))
     if d_len > 0:
         td = np.arange(d_len) / sr
         thud = np.sin(2 * np.pi * (88.0 * np.exp(-td * 14.0) + 38.0) * td) * np.exp(-td * 18.0)
         latch = sosfilt(butter(2, [900, 2600], btype="bandpass", fs=sr, output="sos"), rng.standard_normal(d_len)) * np.exp(-td * 45.0)
-        y[d_idx:d_idx + d_len] += 0.34 * thud + 0.08 * latch
+        y[d_idx:d_idx + d_len] += 0.32 * thud + 0.07 * latch
 
-    # 4. Lonely apartment: subtle cold air + 1 Hz wall-clock tick-tock (15.8s - 22.0s)
-    lonely_env = np.clip((t - 15.7) / 0.6, 0, 1) * np.clip((24.8 - t) / 0.8, 0, 1)
+    # 4. Quiet dusk -> Lonely apartment room tone + 1 Hz wall-clock tick-tock (22.2s - 42.0s)
+    lonely_env = np.clip((t - 22.2) / 1.0, 0, 1) * np.clip((42.8 - t) / 1.4, 0, 1)
     air = sosfilt(butter(2, [180, 900], btype="bandpass", fs=sr, output="sos"), rng.standard_normal(n))
     air /= max(float(np.max(np.abs(air))), 1e-6)
-    y += 0.032 * air * lonely_env
+    y += 0.028 * air * lonely_env
 
-    for k, tc in enumerate([16.2, 17.2, 18.2, 19.2, 20.2, 21.2]):
+    for k, tc in enumerate([32.4, 33.4, 34.4, 35.4, 36.4, 37.4, 38.4, 39.4]):
         idx = int(tc * sr)
         ln = min(n - idx, int(0.06 * sr))
         if ln > 0:
             tt = np.arange(ln) / sr
             f_tick = 1850.0 if k % 2 == 0 else 1420.0
             tick_s = np.sin(2 * np.pi * f_tick * tt) * np.exp(-tt * 95.0)
-            y[idx:idx + ln] += 0.16 * tick_s
+            y[idx:idx + ln] += 0.14 * tick_s
 
-    # 5. Soft paper flyer rustle at 21.6s
-    p_idx = int(21.6 * sr)
-    p_len = min(n - p_idx, int(0.45 * sr))
+    # 5. Soft paper flyer rustle at 38.6s (Shot 7 Flyer Close-Up hold, followed by quiet fade-to-black breath!)
+    p_idx = int(38.6 * sr)
+    p_len = min(n - p_idx, int(0.5 * sr))
     if p_len > 0:
         tp = np.arange(p_len) / sr
         rustle = sosfilt(butter(2, [2200, 5800], btype="bandpass", fs=sr, output="sos"), rng.standard_normal(p_len))
-        rustle *= np.sin(np.pi * tp / 0.45) ** 1.5
-        y[p_idx:p_idx + p_len] += 0.09 * rustle
-
-    # 6. CyHulu gentle awakening chime at 23.6s -> dissolves into Part I Bar 1!
-    c_idx = int(23.6 * sr)
-    c_len = min(n - c_idx, int(1.6 * sr))
-    if c_len > 0:
-        tc_arr = np.arange(c_len) / sr
-        chime = (
-            0.55 * np.sin(2 * np.pi * 415.3 * 1.0128 * tc_arr)
-            + 0.35 * np.sin(2 * np.pi * 622.25 * 1.0128 * tc_arr)
-            + 0.22 * np.sin(2 * np.pi * 987.77 * 1.0128 * tc_arr)
-        ) * (1 - np.exp(-tc_arr * 22.0)) * np.exp(-tc_arr * 1.7)
-        y[c_idx:c_idx + c_len] += 0.18 * chime
+        rustle *= np.sin(np.pi * tp / 0.5) ** 1.5
+        y[p_idx:p_idx + p_len] += 0.08 * rustle
 
     # Clean edge fades & pack PCM16
-    fi, fo = int(0.05 * sr), int(0.15 * sr)
+    fi, fo = int(0.05 * sr), int(0.6 * sr)
     y[:fi] *= np.linspace(0, 1, fi)
     y[-fo:] *= np.linspace(1, 0, fo)
     pcm = (np.clip(y, -0.95, 0.95) * 32767.0).astype("<i2")
@@ -296,52 +283,50 @@ def main() -> None:
 
     # Enum indices (matching src/model/stage-automation.ts):
     # world  (0..12): 0=river, 1=yunnan, 3=kl-home, 11=retirement-party, 12=office-desk
-    # camera (0..14): 0=hero, 1=orbit, 2=fingering, 8=office-desk, 9=party-wide, 10=party-farewell, 11=lonely-room, 12=flyer-closeup, 13=cake-pillow, 14=window-timelapse
+    # camera (0..15): 0=hero, 1=orbit, 2=fingering, 8=office-desk, 9=party-wide, 10=party-farewell, 11=lonely-room, 12=flyer-closeup, 13=cake-pillow, 14=window-timelapse, 15=boat-distant
     # action (0..9) : 0=play, 1=work-finish, 2=toast, 3=wave, 4=sit-lonely, 5=look-flyer, 6=pickup-hulusi, 7=row, 8=listen, 9=bow
     # guests (0..5) : 0=none, 1=ai-duet, 2=plaza-build, 3=plaza-full, 4=remote-trio, 5=office-party
     p1_stage_seed = [
         mk_stage("stage-world", "world", "Stage · 场景 World", 0, 12, [
-            (0, 12/12),                          # Bar 1-2 (0:00-0:06): Shot 1 Last Day at Office!
-            (2 * 1920, 11/12),                   # Bar 3-7 (0:06-0:22): Unified Office Party -> Farewell -> Cake Pillow -> City Sun-to-Moon Window!
-            (7 * 1920, 3/12),                    # Bar 8-10 (0:22-0:31.5): Lonely Home -> Flyer Push-In -> Clean Pickup CyHulu!
-            (OFFSET_P1, 0/12),                   # Part I Bar 1: Solo Boat on Ink River!
+            (0, 12/12),                          # Bar 1-2.5 (0:00-0:07.9): Shot 1 Last Day at Office!
+            (int(2.5 * 1920), 11/12),            # Bar 2.5-10 (0:07.9-0:31.6): Office Party -> Farewell -> Still Cake -> Indigo Window!
+            (10 * 1920, 3/12),                   # Bar 10-14 (0:31.6-0:44.2): Lonely Home -> Flyer Hold -> Fade-to-Black!
+            (OFFSET_P1, 0/12),                   # Part I Bar 1: Vast Empty Xuan River -> Tiny Solo Boat Sailing In!
             (OFFSET_P1 + 16 * 1920, 1/12),       # Part I Bar 17: Yunnan Bamboo Dawn
             (OFFSET_P1 + 26 * 1920, 0/12),       # Part I Bar 27: Calm Ink River mist
         ]),
-        mk_stage("stage-camera", "camera", "Stage · 镜头 Camera", 0, 14, [
-            (0, 8/14),                           # Bar 1-2: office-desk (Tilt-Up & Pull-Back Reveal)
-            (2 * 1920, 9/14),                    # Bar 3-4: party-wide (Curved Arc Tracking around cake & colleagues)
-            (4 * 1920, 10/14),                   # Bar 5: party-farewell (Smooth Dolly Out)
-            (5 * 1920, 13/14),                   # Bar 6: Pillow Shot A — cake-pillow (Cake & 2 Cups twilight macro glide!)
-            (6 * 1920, 14/14),                   # Bar 7: Pillow Shot B — window-timelapse (City Sun-to-Moon time-lapse!)
-            (7 * 1920, 11/14),                   # Bar 8: lonely-room (Slow Tilt-Down from night window to Alan)
-            (int(8.25 * 1920), 12/14),           # Bar 9: flyer-closeup (Smooth Push-In to bilingual Senior Music Academy flyer!)
-            (int(9.25 * 1920), 8/14),            # Bar 10: office-desk MCU (Smooth Pull-Back as Alan lifts CyHulu cleanly!)
-            (OFFSET_P1, 0/14),                   # Part I Bar 1: hero (Solo Boat rowing out into ink river mist)
-            (OFFSET_P1 + 8 * 1920, 2/14),        # fingering (3/4 close-up on hands & 7 holes!)
-            (OFFSET_P1 + 16 * 1920, 1/14),       # orbit (Yunnan bamboo valley dawn breakthrough!)
-            (OFFSET_P1 + 25 * 1920, 0/14),       # hero (serene ink river resolution)
+        mk_stage("stage-camera", "camera", "Stage · 镜头 Camera", 0, 15, [
+            (0, 8/15),                           # Bar 1-2.5 (7.9s): office-desk (Calm Tilt-Up & Pull-Back)
+            (int(2.5 * 1920), 9/15),             # Bar 2.5-5.5 (9.5s): party-wide (Warm Office Party)
+            (int(5.5 * 1920), 10/15),            # Bar 5.5-7 (4.7s): party-farewell (Smooth Dolly Out)
+            (7 * 1920, 13/15),                   # Bar 7-8.5 (4.7s): Pillow Shot A — Dead-Steady Cake & Cups!
+            (int(8.5 * 1920), 14/15),            # Bar 8.5-10 (4.7s): Pillow Shot B — Soft Indigo Sun-to-Moon Window!
+            (10 * 1920, 11/15),                  # Bar 10-12 (6.3s): lonely-room (Slow Pan-Down from night window to Alan)
+            (12 * 1920, 12/15),                  # Bar 12-14 (6.3s): flyer-closeup (Unhurried Push-In & Quiet Hold -> Fade-to-Black!)
+            (OFFSET_P1, 15/15),                  # Part I Bar 1-4 (12.6s): boat-distant (Ultra-Wide Xuan Landscape -> Tiny Alan Rows In!)
+            (OFFSET_P1 + 4 * 1920, 0/15),        # Part I Bar 5-8: hero (Medium Solo Boat)
+            (OFFSET_P1 + 8 * 1920, 2/15),        # Part I Bar 9-16: fingering (3/4 close-up on hands & 7 holes!)
+            (OFFSET_P1 + 16 * 1920, 1/15),       # Part I Bar 17-25: orbit (Yunnan bamboo valley dawn breakthrough!)
+            (OFFSET_P1 + 25 * 1920, 0/15),       # Part I Bar 26-31: hero (serene ink river resolution)
         ]),
         mk_stage("stage-camera-cut", "cameraCut", "Stage · 切镜 CameraCut", 0, 1, [
             (0, 1.0),                            # Start clean on Office
-            (2 * 1920, 0.0),                     # Smooth (swapped behind warm dissolve veil!)
-            (4 * 1920, 0.0),                     # Smooth Dolly Out for Farewell!
-            (5 * 1920, 1.0),                     # Crisp Film Cut into Cake & Cups Pillow Shot!
-            (6 * 1920, 0.0),                     # Smooth Sweep up into City Sun-to-Moon Window Time-Lapse!
-            (7 * 1920, 0.0),                     # Smooth (swapped behind slow fade-to-black into Lonely Room!)
-            (int(8.25 * 1920), 0.0),             # Smooth cinematic Push-In from Lonely Room -> Flyer ECU!
-            (int(9.25 * 1920), 0.0),             # Smooth Pull-Back & Tilt-Up as Alan lifts CyHulu!
-            (OFFSET_P1, 0.0),                    # Smooth Xuan-mist dissolve into Part I Solo Boat!
+            (int(2.5 * 1920), 0.0),              # Smooth (swapped behind warm dissolve veil!)
+            (int(5.5 * 1920), 0.0),              # Smooth Dolly Out for Farewell!
+            (7 * 1920, 1.0),                     # Clean Film Cut into Dead-Steady Cake & Cups Pillow Shot!
+            (int(8.5 * 1920), 1.0),              # Clean Film Cut into Soft Indigo City Window!
+            (10 * 1920, 0.0),                    # Smooth (swapped behind fade-to-black into Lonely Room!)
+            (12 * 1920, 0.0),                    # Smooth Push-In from Lonely Room -> Flyer Hold!
+            (OFFSET_P1, 0.0),                    # Breath-Black Fade into Ultra-Wide Distant Solo Boat!
         ]),
         mk_stage("stage-action", "action", "Stage · 动作 Action", 0, 9, [
-            (0, 1/9),                            # Bar 1-2: work-finish (Last Day at Office)
-            (2 * 1920, 2/9),                     # Bar 3-4: toast (Retirement Party — cup, NO Hulusi!)
-            (4 * 1920, 3/9),                     # Bar 5-7: wave (Farewell Transition)
-            (7 * 1920, 4/9),                     # Bar 8: sit-lonely (Legless bow-slump posture)
-            (int(8.25 * 1920), 5/9),             # Bar 9: look-flyer (Reading Senior Music Academy flyer)
-            (int(9.25 * 1920), 6/9),             # Bar 10: pickup-hulusi (Clean zero-clipping lift of CyHulu!)
-            (OFFSET_P1, 7/9),                    # Part I Bar 1-4: Solo Boat rowing
-            (OFFSET_P1 + 4 * 1920, 0/9),         # Part I Bar 5+: Playing CyHulu!
+            (0, 1/9),                            # Bar 1-2.5: work-finish (Last Day at Office)
+            (int(2.5 * 1920), 2/9),              # Bar 2.5-5.5: toast (Retirement Party — cup, NO Hulusi!)
+            (int(5.5 * 1920), 3/9),              # Bar 5.5-10: wave (Farewell Transition)
+            (10 * 1920, 4/9),                    # Bar 10-12: sit-lonely (Legless bow-slump posture)
+            (12 * 1920, 5/9),                    # Bar 12-14: look-flyer (Quiet contemplation -> Fade-to-Black!)
+            (OFFSET_P1, 7/9),                    # Part I Bar 1-4: row (Tiny Alan rowing in across vast ink river!)
+            (OFFSET_P1 + 4 * 1920, 0/9),         # Part I Bar 5+: play (Playing CyHulu!)
             # Part II Bars 5-12: Home AI Duet call-and-response (Alan plays vs listens!)
             (OFFSET_P2 + 4 * 1440, 0/9),         # Bar 5: Alan plays
             (OFFSET_P2 + 6 * 1440, 8/9),         # Bar 7: Alan listens to AI reply!
@@ -363,8 +348,8 @@ def main() -> None:
         ]),
         mk_stage("stage-guests", "guests", "Stage · 群像 Guests", 0, 5, [
             (0, 0/5),                            # none (alone at office desk)
-            (2 * 1920, 5/5),                     # office-party (2 understated neutral colleagues holding cups!)
-            (4 * 1920, 0/5),                     # none (colleagues wave & walk out during Shot 3 farewell!)
+            (int(2.5 * 1920), 5/5),              # office-party (2 understated neutral colleagues holding cups!)
+            (int(5.5 * 1920), 0/5),              # none (colleagues wave & walk out during farewell!)
             (OFFSET_P1, 0/5),                    # none throughout ALL of Part I (Alan practices alone on the boat!)
         ]),
         mk_stage("stage-split", "split", "Stage · 分屏 Split", 0, 2, [(0, 0/2)]),
