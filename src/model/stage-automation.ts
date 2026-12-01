@@ -2,7 +2,7 @@ import {normalizedValue,physicalValue} from './automation.ts';
 import type {Project} from './project.ts';
 
 export const STAGE_WORLDS=['river','yunnan','globe','kl-home','saikung-home','park-plaza','big-river','storm-ocean','cyber-ocean','acg-room','furry-camp','retirement-party','office-desk'] as const;
-export const STAGE_CAMERAS=['hero','orbit','fingering','fisheye-rush','top-plaza','globe-dive','duet-home','orbit-360','office-desk','party-wide','party-farewell','lonely-room','flyer-closeup'] as const;
+export const STAGE_CAMERAS=['hero','orbit','fingering','fisheye-rush','top-plaza','globe-dive','duet-home','orbit-360','office-desk','party-wide','party-farewell','lonely-room','flyer-closeup','cake-pillow','window-timelapse'] as const;
 export const STAGE_VARIANTS=['alan','yunnan','taishan','qipao','student','bearded','acg','furry','cyber','colleague','colleague-b'] as const;
 export const STAGE_SHADERS=['toon','dither-1bit','ink-outline','hologram','chromatic-glitch','thermal','wireframe'] as const;
 export const STAGE_POST_STYLES=['toon','dither-ink','dither-color','cyber-glitch'] as const;

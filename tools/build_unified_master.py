@@ -22,10 +22,10 @@ RACKS = DEMO / "racks"
 DESC = ROOT / "track-descriptions"
 PATCHES = ROOT / "patches"
 
-PROLOGUE_TICKS = 8 * 1920       # 15,360 ticks (8 bars of 4/4 @ 76 BPM = 25.26s cinematic Prologue)
+PROLOGUE_TICKS = 10 * 1920      # 19,200 ticks (10 bars of 4/4 @ 76 BPM = 31.58s cinematic Prologue with Pillow Shots!)
 PART1_SPAN = 31 * 1920          # 59,520 ticks (Part I Bars 1-31)
 OFFSET_P1 = PROLOGUE_TICKS
-OFFSET_P2 = PROLOGUE_TICKS + PART1_SPAN  # 74,880 ticks
+OFFSET_P2 = PROLOGUE_TICKS + PART1_SPAN  # 78,720 ticks
 ASSET_SR = 24000
 
 
@@ -107,7 +107,7 @@ def extract_hulusi_note_lane(tracks: list[dict], assets: dict[str, dict]) -> lis
     return pts
 
 
-def make_prologue_sfx(dur_sec: float = 25.26, sr: int = ASSET_SR) -> dict:
+def make_prologue_sfx(dur_sec: float = 31.58, sr: int = ASSET_SR) -> dict:
     """Synthesize a tasteful 25.26s (8 bars @ 76 BPM) cinematic ambient SFX bed:
     0.0-6.2s  : Shot 1 — Quiet office hum, light keyboard clicks, laptop close snap + gentle sigh
     6.3-12.5s : Shot 2 — Warm retirement party room glow + festive glass clinks
@@ -296,48 +296,52 @@ def main() -> None:
 
     # Enum indices (matching src/model/stage-automation.ts):
     # world  (0..12): 0=river, 1=yunnan, 3=kl-home, 11=retirement-party, 12=office-desk
-    # camera (0..12): 0=hero, 1=orbit, 2=fingering, 8=office-desk, 9=party-wide, 10=party-farewell, 11=lonely-room, 12=flyer-closeup
+    # camera (0..14): 0=hero, 1=orbit, 2=fingering, 8=office-desk, 9=party-wide, 10=party-farewell, 11=lonely-room, 12=flyer-closeup, 13=cake-pillow, 14=window-timelapse
     # action (0..9) : 0=play, 1=work-finish, 2=toast, 3=wave, 4=sit-lonely, 5=look-flyer, 6=pickup-hulusi, 7=row, 8=listen, 9=bow
     # guests (0..5) : 0=none, 1=ai-duet, 2=plaza-build, 3=plaza-full, 4=remote-trio, 5=office-party
     p1_stage_seed = [
         mk_stage("stage-world", "world", "Stage · 场景 World", 0, 12, [
             (0, 12/12),                          # Bar 1-2 (0:00-0:06): Shot 1 Last Day at Office!
-            (2 * 1920, 11/12),                   # Bar 3-5 (0:06-0:16): Shot 2-3 Retirement Party + Farewell!
-            (5 * 1920, 3/12),                    # Bar 6-8 (0:16-0:25): Shot 4-6 Lonely Home + Flyer + CyHulu!
+            (2 * 1920, 11/12),                   # Bar 3-7 (0:06-0:22): Unified Office Party -> Farewell -> Cake Pillow -> City Sun-to-Moon Window!
+            (7 * 1920, 3/12),                    # Bar 8-10 (0:22-0:31.5): Lonely Home -> Flyer Push-In -> Clean Pickup CyHulu!
             (OFFSET_P1, 0/12),                   # Part I Bar 1: Solo Boat on Ink River!
             (OFFSET_P1 + 16 * 1920, 1/12),       # Part I Bar 17: Yunnan Bamboo Dawn
             (OFFSET_P1 + 26 * 1920, 0/12),       # Part I Bar 27: Calm Ink River mist
         ]),
-        mk_stage("stage-camera", "camera", "Stage · 镜头 Camera", 0, 12, [
-            (0, 8/12),                           # office-desk (MCU)
-            (2 * 1920, 9/12),                    # party-wide (WS warm)
-            (4 * 1920, 10/12),                   # party-farewell (Smooth Dolly Out)
-            (5 * 1920, 11/12),                   # lonely-room (Low Wide cold, veiled behind fade-to-black!)
-            (int(6.25 * 1920), 12/12),           # flyer-closeup (Smooth cinematic push-in onto desk flyer!)
-            (int(7.25 * 1920), 8/12),            # office-desk MCU (Smooth pull-back/tilt-up onto Alan lifting CyHulu!)
-            (OFFSET_P1, 0/12),                   # hero (Solo Boat rowing out into ink river mist)
-            (OFFSET_P1 + 8 * 1920, 2/12),        # fingering (3/4 close-up on hands & 7 holes!)
-            (OFFSET_P1 + 16 * 1920, 1/12),       # orbit (Yunnan bamboo valley dawn breakthrough!)
-            (OFFSET_P1 + 25 * 1920, 0/12),       # hero (serene ink river resolution)
+        mk_stage("stage-camera", "camera", "Stage · 镜头 Camera", 0, 14, [
+            (0, 8/14),                           # Bar 1-2: office-desk (Tilt-Up & Pull-Back Reveal)
+            (2 * 1920, 9/14),                    # Bar 3-4: party-wide (Curved Arc Tracking around cake & colleagues)
+            (4 * 1920, 10/14),                   # Bar 5: party-farewell (Smooth Dolly Out)
+            (5 * 1920, 13/14),                   # Bar 6: Pillow Shot A — cake-pillow (Cake & 2 Cups twilight macro glide!)
+            (6 * 1920, 14/14),                   # Bar 7: Pillow Shot B — window-timelapse (City Sun-to-Moon time-lapse!)
+            (7 * 1920, 11/14),                   # Bar 8: lonely-room (Slow Tilt-Down from night window to Alan)
+            (int(8.25 * 1920), 12/14),           # Bar 9: flyer-closeup (Smooth Push-In to bilingual Senior Music Academy flyer!)
+            (int(9.25 * 1920), 8/14),            # Bar 10: office-desk MCU (Smooth Pull-Back as Alan lifts CyHulu cleanly!)
+            (OFFSET_P1, 0/14),                   # Part I Bar 1: hero (Solo Boat rowing out into ink river mist)
+            (OFFSET_P1 + 8 * 1920, 2/14),        # fingering (3/4 close-up on hands & 7 holes!)
+            (OFFSET_P1 + 16 * 1920, 1/14),       # orbit (Yunnan bamboo valley dawn breakthrough!)
+            (OFFSET_P1 + 25 * 1920, 0/14),       # hero (serene ink river resolution)
         ]),
         mk_stage("stage-camera-cut", "cameraCut", "Stage · 切镜 CameraCut", 0, 1, [
             (0, 1.0),                            # Start clean on Office
             (2 * 1920, 0.0),                     # Smooth (swapped behind warm dissolve veil!)
             (4 * 1920, 0.0),                     # Smooth Dolly Out for Farewell!
-            (5 * 1920, 0.0),                     # Smooth (swapped behind fade-to-black veil!)
-            (int(6.25 * 1920), 0.0),             # Smooth cinematic Push-In from Lonely Room -> Flyer ECU!
-            (int(7.25 * 1920), 0.0),             # Smooth Pull-Back & Tilt-Up as Alan lifts CyHulu!
+            (5 * 1920, 1.0),                     # Crisp Film Cut into Cake & Cups Pillow Shot!
+            (6 * 1920, 0.0),                     # Smooth Sweep up into City Sun-to-Moon Window Time-Lapse!
+            (7 * 1920, 0.0),                     # Smooth (swapped behind slow fade-to-black into Lonely Room!)
+            (int(8.25 * 1920), 0.0),             # Smooth cinematic Push-In from Lonely Room -> Flyer ECU!
+            (int(9.25 * 1920), 0.0),             # Smooth Pull-Back & Tilt-Up as Alan lifts CyHulu!
             (OFFSET_P1, 0.0),                    # Smooth Xuan-mist dissolve into Part I Solo Boat!
         ]),
         mk_stage("stage-action", "action", "Stage · 动作 Action", 0, 9, [
-            (0, 1/9),                            # work-finish (Last Day at Office)
-            (2 * 1920, 2/9),                     # toast (Retirement Party — cup, NO Hulusi!)
-            (4 * 1920, 3/9),                     # wave (Farewell Transition)
-            (5 * 1920, 4/9),                     # sit-lonely (Legless bow-slump posture)
-            (int(6.5 * 1920), 5/9),              # look-flyer (Reading Senior Music Academy flyer)
-            (int(7.25 * 1920), 6/9),             # pickup-hulusi (Lifting glowing CyHulu!)
-            (OFFSET_P1, 7/9),                    # row (Part I Bar 1-4: Solo Boat rowing)
-            (OFFSET_P1 + 4 * 1920, 0/9),         # play (Part I Bar 5+: Playing CyHulu!)
+            (0, 1/9),                            # Bar 1-2: work-finish (Last Day at Office)
+            (2 * 1920, 2/9),                     # Bar 3-4: toast (Retirement Party — cup, NO Hulusi!)
+            (4 * 1920, 3/9),                     # Bar 5-7: wave (Farewell Transition)
+            (7 * 1920, 4/9),                     # Bar 8: sit-lonely (Legless bow-slump posture)
+            (int(8.25 * 1920), 5/9),             # Bar 9: look-flyer (Reading Senior Music Academy flyer)
+            (int(9.25 * 1920), 6/9),             # Bar 10: pickup-hulusi (Clean zero-clipping lift of CyHulu!)
+            (OFFSET_P1, 7/9),                    # Part I Bar 1-4: Solo Boat rowing
+            (OFFSET_P1 + 4 * 1920, 0/9),         # Part I Bar 5+: Playing CyHulu!
             # Part II Bars 5-12: Home AI Duet call-and-response (Alan plays vs listens!)
             (OFFSET_P2 + 4 * 1440, 0/9),         # Bar 5: Alan plays
             (OFFSET_P2 + 6 * 1440, 8/9),         # Bar 7: Alan listens to AI reply!
