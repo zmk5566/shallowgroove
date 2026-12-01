@@ -771,11 +771,24 @@ export default function App(){
   const stage=evaluateStageAutomation(e.project,tick);
   const hasStageNoteLane=Boolean(e.project?.automation?.some(l=>l.trackId==='master'&&l.device==='stage'&&l.address==='note'));
   let activeNote:number|null=stage?.note&&stage.note>0?stage.note:null;
-  if(activeNote===null&&!hasStageNoteLane&&e.playing&&e.project){
+  const trackNotes:Record<string,number>={};
+  if(activeNote!==null)trackNotes.alan=activeNote;
+  if(e.playing&&e.project){
+   // Live per-character timbre -> MIDI note mapping so EVERY solo cut & multi-instance guest plays their own exact instrument!
+   const charTrackGroups:readonly [string,RegExp][]=[
+    ['ai',/^(ap-fm|ap-sine|ap-echo|mist-felt-epiano|mist-breath-reed)$/i],
+    ['cyber',/^(ap-eplug|ap-acid)$/i],
+    ['qipao',/^(ap-strings|mist-bowed-cello)$/i],
+    ['acg',/^(ap-kawaii|mist-bell-pluck)$/i],
+    ['furry',/^(ap-furry)$/i],
+    ['bearded',/^(ap-echo|ap-sub)$/i],
+    ['taishan',/^(ap-acid|ap-drukqs|ap-kit)$/i],
+    ['yunnan',/^(ap-strings|mist-breath-reed)$/i],
+   ];
+   const activeByTrack=new Map<string,{pitch:number;tick:number}>();
    let latestTick=-1;
    for(const tr of e.project.tracks){
-    if(tr.mute||tr.kind==='audio'||tr.midi_channel===10||tr.midi_channel===11||tr.midi_channel>=14)continue;
-    if(/sub|kit|drum|perc|tape|fx|drone/i.test(tr.id))continue;
+    if(tr.mute||tr.kind==='audio')continue;
     let onPitch:number|null=null,onTick=-1;
     for(const ev of tr.events){
      if(ev.tick>tick)break;
@@ -783,10 +796,24 @@ export default function App(){
      if(st===0x90&&ev.data[1]>0){onPitch=ev.data[0];onTick=ev.tick;}
      else if((st===0x80||(st===0x90&&ev.data[1]===0))&&ev.data[0]===onPitch){onPitch=null;}
     }
-    if(onPitch!==null&&onTick>=latestTick){latestTick=onTick;activeNote=onPitch;}
+    if(onPitch!==null){
+     activeByTrack.set(tr.id,{pitch:onPitch,tick:onTick});
+     if(!hasStageNoteLane&&activeNote===null&&tr.midi_channel!==10&&tr.midi_channel!==11&&tr.midi_channel<14&&!/sub|kit|drum|perc|tape|fx|drone/i.test(tr.id)&&onTick>=latestTick){
+      latestTick=onTick;activeNote=onPitch;
+     }
+    }
    }
+   for(const [charKey,re] of charTrackGroups){
+    let bestPitch:number|null=null,bestTick=-1;
+    for(const [tid,rec] of activeByTrack){
+     if(re.test(tid)&&rec.tick>=bestTick){bestTick=rec.tick;bestPitch=rec.pitch;}
+    }
+    if(bestPitch!==null)trackNotes[charKey]=bestPitch;
+   }
+   if(trackNotes.bearded===undefined&&activeNote!==null)trackNotes.bearded=activeNote;
+   if(trackNotes.yunnan===undefined&&activeNote!==null)trackNotes.yunnan=activeNote;
   }
-  hexblocks.send({type:'stage_telemetry',low:Number(bands.low.toFixed(4)),mid:Number(bands.mid.toFixed(4)),high:Number(bands.high.toFixed(4)),rms:Number(bands.rms.toFixed(4)),kick:Number(bands.kick.toFixed(4)),bpm:Number(e.bpm.toFixed(2)),playing:e.playing,bar,beat,projectId,...(activeNote!==null?{activeNote}:{}),...(stage?{stage}:{})});
+  hexblocks.send({type:'stage_telemetry',low:Number(bands.low.toFixed(4)),mid:Number(bands.mid.toFixed(4)),high:Number(bands.high.toFixed(4)),rms:Number(bands.rms.toFixed(4)),kick:Number(bands.kick.toFixed(4)),bpm:Number(e.bpm.toFixed(2)),playing:e.playing,bar,beat,projectId,...(activeNote!==null?{activeNote}:{}),...(Object.keys(trackNotes).length?{trackNotes}:{}),...(stage?{stage}:{})});
  });
  useEffect(()=>{const timer=setInterval(()=>{signals.sensors(hexblocks.live.current.active?hexblocks.live.current.connectors:[],hexblocks.subscribe);signals.publish();applyHardwareFrame();sendStageTelemetry();},33);return()=>clearInterval(timer);},[]);
  function trackMenu(index:number){if(busy||assistantTurn.current)return;selectChannel(index);setMenuTrack(index);setRename(project!.tracks[index].name);trackDialog.current?.showModal();}

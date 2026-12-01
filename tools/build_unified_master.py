@@ -251,6 +251,15 @@ def make_prologue_sfx(dur_sec: float = 50.53, sr: int = ASSET_SR) -> dict:
         latch = sosfilt(butter(2, [900, 2600], btype="bandpass", fs=sr, output="sos"), rng.standard_normal(d_len)) * np.exp(-td * 45.0)
         y[d_idx:d_idx + d_len] += 0.32 * thud + 0.07 * latch
 
+    # 3b. Gentle breath-blow whoosh at 23.35s (Shot 4 Cake Close-Up — blows out the 3 retirement candles!)
+    b_idx = int(23.35 * sr)
+    b_len = min(n - b_idx, int(0.62 * sr))
+    if b_len > 0:
+        tb = np.arange(b_len) / sr
+        puff = sosfilt(butter(2, [380, 2100], btype="bandpass", fs=sr, output="sos"), rng.standard_normal(b_len))
+        puff_env = np.sin(np.pi * np.clip(tb / 0.58, 0, 1)) ** 1.3 * np.exp(-tb * 2.2)
+        y[b_idx:b_idx + b_len] += 0.22 * puff * puff_env
+
     # 4. Quiet dusk -> Lonely apartment room tone + 1 Hz wall-clock tick-tock (22.2s - 42.0s)
     lonely_env = np.clip((t - 22.2) / 1.0, 0, 1) * np.clip((42.8 - t) / 1.4, 0, 1)
     air = sosfilt(butter(2, [180, 900], btype="bandpass", fs=sr, output="sos"), rng.standard_normal(n))
@@ -387,7 +396,28 @@ def main() -> None:
     ] + p2_bpm_pts
     tempo_segs = build_tempo_segments(unified_bpm_pts)
 
-    # Build cohesive 14-bar Prologue + 2-bar River Rowing Intro (0..OFFSET_P1) + Part I Solo Boat (OFFSET_P1..OFFSET_P2)!
+    # Canonical enums matching ShallowGroove-native/src/model/stage-automation.ts 1:1 (ZERO index drift!)
+    WORLDS = ['river','yunnan','globe','kl-home','saikung-home','park-plaza','big-river','storm-ocean','cyber-ocean','acg-room','furry-camp','retirement-party','office-desk']
+    CAMERAS = ['hero','orbit','fingering','fisheye-rush','top-plaza','globe-dive','duet-home','orbit-360','office-desk','party-wide','party-farewell','lonely-room','flyer-closeup','cake-pillow','window-timelapse','boat-distant','tablet-electric','river-drift','bamboo-canopy','cyber-low-dutch','relay-closeup','relay-low-arc','plaza-cuts','bird-carry','bird-plunge','river-poetic-pull']
+    VARIANTS = ['alan','yunnan','taishan','qipao','student','bearded','acg','furry','cyber','colleague','colleague-b']
+    SHADERS = ['toon','dither-1bit','ink-outline','hologram','chromatic-glitch','thermal','wireframe']
+    POSTS = ['toon','dither-ink','dither-color','cyber-glitch']
+    GUESTS = ['none','ai-duet','plaza-build','plaza-full','remote-trio','office-party','saikung-duet','cyber-duet']
+    SPLITS = ['off','manga-home','manga-cyber']
+    ACTIONS = ['play','work-finish','toast','wave','sit-lonely','look-flyer','pickup-hulusi','row','listen','bow','row-loop','reveal']
+
+    def ev(enum_list: list[str], name: str) -> float:
+        return enum_list.index(name) / float(len(enum_list) - 1)
+
+    def p1bar(bar_1based: float) -> int:
+        return OFFSET_P1 + int(round((bar_1based - 1.0) * 1920))
+
+    def gbar(global_bar_1based: float) -> int:
+        """Exact tick for ANY global bar (Bars 1..47 = 4/4 @ 1920, Bars 48..161 = 3/4 @ 1440)."""
+        if global_bar_1based < 48.0:
+            return int(round((global_bar_1based - 1.0) * 1920))
+        return OFFSET_P2 + int(round((global_bar_1based - 48.0) * 1440))
+
     def mk_stage(lid, addr, label, lo, hi, pts, step=1, interp="step"):
         return {
             "id": lid, "trackId": "master", "device": "stage", "address": addr, "label": label,
@@ -395,96 +425,230 @@ def main() -> None:
             "points": dedup_points([{"tick": int(t), "value": float(v)} for t, v in pts]),
         }
 
-    # Enum indices (matching src/model/stage-automation.ts):
-    # world  (0..12): 0=river, 1=yunnan, 3=kl-home, 11=retirement-party, 12=office-desk
-    # camera (0..15): 0=hero, 1=orbit, 2=fingering, 8=office-desk, 9=party-wide, 10=party-farewell, 11=lonely-room, 12=flyer-closeup, 13=cake-pillow, 14=window-timelapse, 15=boat-distant
-    # action (0..11): 0=play, 1=work-finish, 2=toast, 3=wave, 4=sit-lonely, 5=look-flyer, 6=pickup-hulusi, 7=row, 8=listen, 9=bow, 10=row-loop, 11=reveal
-    # guests (0..5) : 0=none, 1=ai-duet, 2=plaza-build, 3=plaza-full, 4=remote-trio, 5=office-party
-    p1_stage_seed = [
-        mk_stage("stage-world", "world", "Stage · 场景 World", 0, 12, [
-            (0, 12/12),                          # Bar 1-2.5 (0:00-0:07.9): Shot 1 Last Day at Office!
-            (int(2.5 * 1920), 11/12),            # Bar 2.5-10 (0:07.9-0:31.6): Office Party -> Farewell -> Still Cake -> Indigo Window!
-            (10 * 1920, 3/12),                   # Bar 10-14 (0:31.6-0:44.2): Lonely Home -> Flyer Hold -> Breath-Black Fade!
-            (14 * 1920, 0/12),                   # Bar 15-16 (0:44.2-0:50.5): 3-Layer Ink-Wash River -> Alan rows in -> reveals CyHulu!
-            (OFFSET_P1 + 16 * 1920, 1/12),       # Part I Bar 17: Yunnan Bamboo Dawn
-            (OFFSET_P1 + 26 * 1920, 0/12),       # Part I Bar 27: Calm Ink River mist
+    # Unified 161-Bar Director's Master Stage Choreography (100% beat-locked, bespoke cameras, 1:1 timbre->character!)
+    unified_stage_lanes = [
+        mk_stage("stage-world", "world", "Stage · 场景 World", 0, len(WORLDS) - 1, [
+            # Prologue (Bars 1-16)
+            (gbar(1.0),   ev(WORLDS, 'office-desk')),        # Bar 1-3.5: Last Day at Office
+            (gbar(3.5),   ev(WORLDS, 'retirement-party')),   # Bar 3.5-11: Party -> Farewell -> Cake Blowout -> Window
+            (gbar(11.0),  ev(WORLDS, 'kl-home')),            # Bar 11-15: Lonely Home -> Flyer Hold
+            (gbar(15.0),  ev(WORLDS, 'river')),              # Bar 15-32: Song-Dynasty Ink River (Rowing Intro + Part I)
+            # Part I (Bars 17-47)
+            (gbar(33.0),  ev(WORLDS, 'yunnan')),             # Bar 33-42: Yunnan Bamboo Dawn (ZERO flicker!)
+            (gbar(43.0),  ev(WORLDS, 'river')),              # Bar 43-47: Serene Ink River closing Part I
+            # Part II Home AI Duet (Bars 48-83)
+            (gbar(48.0),  ev(WORLDS, 'kl-home')),            # Bar 48-83: Alan's Home (Solo -> AI F2F -> Split -> AI F2F -> Bar 81 Tablet!)
+            # Part II Electronic Awakening & Global Arc (Bars 84-99)
+            (gbar(84.0),  ev(WORLDS, 'cyber-ocean')),        # Bar 84-95: Electronic Drop (136 BPM, E-Plug + Acid!) -> Bar 92 Cyber Split
+            (gbar(96.0),  ev(WORLDS, 'globe')),              # Bar 96-99: Global Remote Trio Connection
+            # Part II Personal-World Relay (Bars 100-123, 0ms beat-locked to exact timbre entry bars!)
+            (gbar(100.0), ev(WORLDS, 'yunnan')),             # Bar 100 (strings): Qipao in Yunnan Bamboo
+            (gbar(101.0), ev(WORLDS, 'acg-room')),           # Bar 101-105 (kawaii entry!): ACG Cat-Ear Room
+            (gbar(106.0), ev(WORLDS, 'cyber-ocean')),        # Bar 106-109 (acid+drums entry!): Cyber Ocean
+            (gbar(110.0), ev(WORLDS, 'furry-camp')),         # Bar 110-113 (furry entry!): Furry Forest Camp
+            (gbar(114.0), ev(WORLDS, 'big-river')),          # Bar 114-115 (strings return!): Yunnan Brocade on Big River!
+            (gbar(116.0), ev(WORLDS, 'acg-room')),           # Bar 116-117 (kawaii return!): ACG Room
+            (gbar(118.0), ev(WORLDS, 'storm-ocean')),        # Bar 118-119 (acid+drums return!): Mt. Tai Uncle on Storm Ocean!
+            (gbar(120.0), ev(WORLDS, 'saikung-home')),       # Bar 120-121 (hulusi solo!): Bearded Uncle in HK Sai Kung!
+            (gbar(122.0), ev(WORLDS, 'globe')),              # Bar 122-123 (furry return!): Global Convergence toward Park!
+            # Part II Park Plaza Offline Reunion & Climax (Bars 124-157)
+            (gbar(124.0), ev(WORLDS, 'park-plaza')),         # Bar 124-157: Park Plaza Gathering -> Drukqs Climax -> Bar 154 Bird Sky Carry!
+            # Part II River Plunge & Solo Boat Finale (Bars 158-161)
+            (gbar(158.0), ev(WORLDS, 'river')),              # Bar 158-161: Spinning Plunge into Song Ink River -> Floating Bow & Wave!
         ]),
-        mk_stage("stage-camera", "camera", "Stage · 镜头 Camera", 0, 15, [
-            (0, 8/15),                           # Bar 1-2.5 (7.9s): office-desk (Calm Tilt-Up & Pull-Back)
-            (int(2.5 * 1920), 9/15),             # Bar 2.5-5.5 (9.5s): party-wide (Warm Office Party)
-            (int(5.5 * 1920), 10/15),            # Bar 5.5-7 (4.7s): party-farewell (Smooth Dolly Out)
-            (7 * 1920, 13/15),                   # Bar 7-8.5 (4.7s): Pillow Shot A — Dead-Steady Cake & Cups!
-            (int(8.5 * 1920), 14/15),            # Bar 8.5-10 (4.7s): Pillow Shot B — Soft Indigo Sun-to-Moon Window!
-            (10 * 1920, 11/15),                  # Bar 10-12 (6.3s): lonely-room (Slow Pan-Down from night window to Alan)
-            (12 * 1920, 12/15),                  # Bar 12-14 (6.3s): flyer-closeup (Unhurried Push-In & Quiet Hold -> Fade-to-Black!)
-            (14 * 1920, 15/15),                  # Bar 15-16.75 (~5.5s): boat-distant (High-diagonal reed sweep -> tiny Alan rows in!)
-            (int(15.75 * 1920), 0/15),           # Bar 16.75 -> Part I Bar 5: hero (Smooth push-in as Alan lays oar down & lifts CyHulu!)
-            (OFFSET_P1 + 4 * 1920, 2/15),        # Part I Bar 5-16: fingering (3/4 close-up on authentic 7-hole finger work!)
-            (OFFSET_P1 + 16 * 1920, 1/15),       # Part I Bar 17-25: orbit (Yunnan bamboo valley dawn breakthrough!)
-            (OFFSET_P1 + 25 * 1920, 0/15),       # Part I Bar 26-31: hero (serene ink river resolution)
+        mk_stage("stage-camera", "camera", "Stage · 镜头 Camera", 0, len(CAMERAS) - 1, [
+            # Prologue bespoke shots (Bars 1-16)
+            (gbar(1.0),   ev(CAMERAS, 'office-desk')),
+            (gbar(3.5),   ev(CAMERAS, 'party-wide')),
+            (gbar(6.5),   ev(CAMERAS, 'party-farewell')),
+            (gbar(8.0),   ev(CAMERAS, 'cake-pillow')),       # Candles blown out sequentially + curling smoke!
+            (gbar(9.5),   ev(CAMERAS, 'window-timelapse')),
+            (gbar(11.0),  ev(CAMERAS, 'lonely-room')),
+            (gbar(13.0),  ev(CAMERAS, 'flyer-closeup')),
+            (gbar(15.0),  ev(CAMERAS, 'boat-distant')),      # High-diagonal reed sweep onto rowing Alan!
+            (gbar(16.75), ev(CAMERAS, 'river-drift')),       # Low water-skimming crane as Alan lays oar down & lifts CyHulu!
+            # Part I bespoke modules (Bars 17-47)
+            (gbar(21.0),  ev(CAMERAS, 'fingering')),         # Intimate 3/4 macro on real 7-hole acoustic fingering
+            (gbar(33.0),  ev(CAMERAS, 'bamboo-canopy')),     # Low-to-high Yunnan bamboo canopy crane (ZERO flicker!)
+            (gbar(43.0),  ev(CAMERAS, 'river-poetic-pull')), # Serene ink river pull-back closing Part I
+            # Part II Home AI Duet + Bar 81 Neon Tablet (Bars 48-83)
+            (gbar(48.0),  ev(CAMERAS, 'lonely-room')),       # Warm home waltz opening
+            (gbar(52.0),  ev(CAMERAS, 'duet-home')),         # TRUE Face-to-Face AI Duet (OTS Alan <-> OTS AI <-> 2-Shot!)
+            (gbar(68.0),  ev(CAMERAS, 'duet-home')),         # Bar 68 stays at Home Face-to-Face AI Duet!
+            (gbar(81.0),  ev(CAMERAS, 'tablet-electric')),   # BAR 81 BEAT 1: Hard-cut to Cyber-Neon "Let's Go Electric!" Tablet!
+            # Part II Electronic Ocean & Global Arc (Bars 84-99)
+            (gbar(84.0),  ev(CAMERAS, 'cyber-low-dutch')),   # Kinetic 2-bar beat-flipping low-angle cyber cuts (84, 86, 88, 90)!
+            (gbar(92.0),  ev(CAMERAS, 'relay-closeup')),     # Split-Fiction Cyber Dual Screen
+            (gbar(96.0),  ev(CAMERAS, 'globe-dive')),        # Sweeping orbital globe & arcs
+            # Part II Personal-World Relay bespoke soloists (Bars 100-123)
+            (gbar(100.0), ev(CAMERAS, 'relay-closeup')),     # Qipao in Yunnan
+            (gbar(101.0), ev(CAMERAS, 'relay-low-arc')),     # ACG in ACG Room
+            (gbar(106.0), ev(CAMERAS, 'cyber-low-dutch')),   # Cyber in Cyber Ocean
+            (gbar(110.0), ev(CAMERAS, 'relay-low-arc')),     # Furry in Furry Camp
+            (gbar(114.0), ev(CAMERAS, 'river-drift')),       # Yunnan Brocade on Big River
+            (gbar(116.0), ev(CAMERAS, 'relay-closeup')),     # ACG Room return
+            (gbar(118.0), ev(CAMERAS, 'cyber-low-dutch')),   # Mt. Tai Uncle on Storm Ocean
+            (gbar(120.0), ev(CAMERAS, 'relay-closeup')),     # Bearded Uncle in HK Sai Kung
+            (gbar(122.0), ev(CAMERAS, 'globe-dive')),        # Global convergence
+            # Part II Park Plaza Reunion & Climax (Bars 124-153)
+            (gbar(124.0), ev(CAMERAS, 'top-plaza')),         # Golden-hour Park Plaza crane swooping in
+            (gbar(130.0), ev(CAMERAS, 'plaza-cuts')),        # Beat-synced 2-bar multi-angle ensemble cuts (130..141)!
+            (gbar(142.0), ev(CAMERAS, 'fingering')),         # Lyrical acoustic breath closeup
+            (gbar(145.0), ev(CAMERAS, 'fisheye-rush')),      # Drukqs final climax punch
+            (gbar(148.0), ev(CAMERAS, 'plaza-cuts')),        # Final ensemble showcase cuts
+            (gbar(151.0), ev(CAMERAS, 'fisheye-rush')),      # Peak breakbeat crescendo
+            # Part II Bar 154 Bird Sky Carry -> Bar 158 Spinning Plunge into River -> Finale!
+            (gbar(154.0), ev(CAMERAS, 'bird-carry')),        # BAR 154 BEAT 1: Bird snatches camera & flies steadily up into sky!
+            (gbar(158.0), ev(CAMERAS, 'bird-plunge')),       # BAR 158 BEAT 1: Bird lets go -> 540° tumbling freefall into river!
+            (gbar(159.5), ev(CAMERAS, 'river-poetic-pull')), # Buoyant serene curtain call facing Alan!
         ]),
         mk_stage("stage-camera-cut", "cameraCut", "Stage · 切镜 CameraCut", 0, 1, [
-            (0, 1.0),                            # Start clean on Office
-            (int(2.5 * 1920), 0.0),              # Smooth (swapped behind warm dissolve veil!)
-            (int(5.5 * 1920), 0.0),              # Smooth Dolly Out for Farewell!
-            (7 * 1920, 1.0),                     # Clean Film Cut into Dead-Steady Cake & Cups Pillow Shot!
-            (int(8.5 * 1920), 1.0),              # Clean Film Cut into Soft Indigo City Window!
-            (10 * 1920, 0.0),                    # Smooth (swapped behind fade-to-black into Lonely Room!)
-            (12 * 1920, 0.0),                    # Smooth Push-In from Lonely Room -> Flyer Hold!
-            (14 * 1920, 0.0),                    # Breath-Black Fade into 3-Layer Shanshui River & Rowing Intro!
+            # Smooth Prologue & Part I motion; 1.0 = instant 0ms beat-locked hard cut on downbeats!
+            (gbar(1.0),   1.0),
+            (gbar(3.5),   0.0),
+            (gbar(6.5),   0.0),
+            (gbar(8.0),   1.0),   # Clean cut into Cake Blowout Pillow Shot
+            (gbar(9.5),   1.0),   # Clean cut into City Window Time-Lapse
+            (gbar(11.0),  0.0),   # Veil into Lonely Home
+            (gbar(13.0),  0.0),   # Smooth push into Flyer
+            (gbar(15.0),  0.0),   # Breath-Black Veil into River Rowing Intro
+            (gbar(33.0),  0.0),   # Smooth entrance into Yunnan Bamboo Canopy
+            (gbar(43.0),  0.0),   # Smooth glide back to River
+            (gbar(48.0),  1.0),   # Crisp beat-locked Part II opening in Alan's Home!
+            (gbar(52.0),  1.0),   # Crisp cut into Face-to-Face AI Duet
+            (gbar(60.0),  1.0),   # Crisp cut into Split-Fiction Sai Kung Duet
+            (gbar(68.0),  1.0),   # Crisp cut back to Home Face-to-Face AI Duet
+            (gbar(81.0),  1.0),   # EXACT BAR 81 BEAT 1 HARD CUT onto "Let's Go Electric!" Tablet!
+            (gbar(84.0),  1.0),   # EXACT BAR 84 BEAT 1 HARD CUT into Cyber Ocean (136 BPM drop!)
+            (gbar(90.0),  1.0),   # EXACT BAR 90 beat-locked accent cut
+            (gbar(92.0),  1.0),   # EXACT BAR 92 Split-Fiction Cyber
+            (gbar(96.0),  1.0),   # EXACT BAR 96 Global Connection
+            (gbar(100.0), 1.0),   # EXACT BAR 100 Relay: Qipao
+            (gbar(101.0), 1.0),   # EXACT BAR 101 Relay: ACG (kawaii entry!)
+            (gbar(106.0), 1.0),   # EXACT BAR 106 Relay: Cyber (acid+drums entry!)
+            (gbar(110.0), 1.0),   # EXACT BAR 110 Relay: Furry (furry entry!)
+            (gbar(114.0), 1.0),   # EXACT BAR 114 Relay: Yunnan on Big River (strings return!)
+            (gbar(116.0), 1.0),   # EXACT BAR 116 Relay: ACG return (kawaii return!)
+            (gbar(118.0), 1.0),   # EXACT BAR 118 Relay: Mt. Tai on Storm Ocean (acid+drums return!)
+            (gbar(120.0), 1.0),   # EXACT BAR 120 Relay: Bearded Uncle in HK Sai Kung (hulusi solo!)
+            (gbar(122.0), 1.0),   # EXACT BAR 122 Globe convergence
+            (gbar(124.0), 1.0),   # EXACT BAR 124 Park Plaza opening
+            (gbar(130.0), 1.0),   # EXACT BAR 130 Full Ensemble + Drukqs breakbeat!
+            (gbar(142.0), 1.0),   # EXACT BAR 142 Lyrical acoustic breath
+            (gbar(145.0), 1.0),   # EXACT BAR 145 Final Drukqs climax
+            (gbar(154.0), 0.0),   # BAR 154: Bird smoothly swoops in & grabs our live plaza camera!
+            (gbar(158.0), 1.0),   # BAR 158: Instant cloud-layer world swap into River as camera plunges downward!
+            (gbar(159.5), 0.0),   # Smooth buoyant rise into serene curtain-call pull-back
         ]),
-        mk_stage("stage-action", "action", "Stage · 动作 Action", 0, 11, [
-            (0, 1/11),                           # Bar 1-2.5: work-finish (Last Day at Office)
-            (int(2.5 * 1920), 2/11),             # Bar 2.5-5.5: toast (Retirement Party — upright cup, rounded hands!)
-            (int(5.5 * 1920), 3/11),             # Bar 5.5-10: wave (Farewell Transition)
-            (10 * 1920, 4/11),                   # Bar 10-12: sit-lonely (Legless bow-slump posture)
-            (12 * 1920, 5/11),                   # Bar 12-14: look-flyer (Quiet contemplation -> Breath-Black Fade!)
-            (14 * 1920, 10/11),                  # Bar 15-16.75: row-loop (Seamless infinite rowing across 3-layer Shanshui river!)
-            (int(15.75 * 1920), 11/11),          # Bar 16.75 -> Part I Bar 1.45 (2.2s): reveal (Lays oar down & lifts CyHulu cleanly!)
-            (OFFSET_P1 + 864, 0/11),             # Part I Bar 1.45 (0.16s before 1st D#5 note at +960!): play (CyHulu already at lips!)
-            # Part II Bars 5-12: Home AI Duet call-and-response (Alan plays vs listens!)
-            (OFFSET_P2 + 4 * 1440, 0/11),        # Bar 5: Alan plays
-            (OFFSET_P2 + 6 * 1440, 8/11),        # Bar 7: Alan listens to AI reply!
-            (OFFSET_P2 + 8 * 1440, 0/11),        # Bar 9: Alan plays answer!
-            (OFFSET_P2 + 10 * 1440, 8/11),       # Bar 11: Alan listens to AI!
-            (OFFSET_P2 + 12 * 1440, 0/11),       # Bar 13+: Play together through Split Fiction, Relay & Reunion!
-            # Part II Finale Curtain Call (Bars 111-114)
-            (OFFSET_P2 + 110 * 1440, 9/11),      # Bar 111: Graceful bow on solo boat
-            (OFFSET_P2 + 112 * 1440, 3/11),      # Bar 113: Warm curtain-call wave!
+        mk_stage("stage-action", "action", "Stage · 动作 Action", 0, len(ACTIONS) - 1, [
+            # Prologue + River Intro
+            (gbar(1.0),   ev(ACTIONS, 'work-finish')),
+            (gbar(3.5),   ev(ACTIONS, 'toast')),
+            (gbar(6.5),   ev(ACTIONS, 'wave')),
+            (gbar(11.0),  ev(ACTIONS, 'sit-lonely')),
+            (gbar(13.0),  ev(ACTIONS, 'look-flyer')),
+            (gbar(15.0),  ev(ACTIONS, 'row-loop')),          # Seamless infinite rowing across Song Ink River!
+            (gbar(16.75), ev(ACTIONS, 'reveal')),            # Lays oar down & lifts CyHulu cleanly (2.2s)!
+            (OFFSET_P1 + 864, ev(ACTIONS, 'play')),          # CyHulu ALREADY at lips 0.16s before 1st D#5 note!
+            # Part II Bars 52-59: Home AI Duet call-and-response (Alan plays vs listens!)
+            (gbar(52.0),  ev(ACTIONS, 'play')),
+            (gbar(54.0),  ev(ACTIONS, 'listen')),            # AI replies on Bar 54-55 (sine+fm)!
+            (gbar(56.0),  ev(ACTIONS, 'play')),              # Alan plays Bar 56
+            (gbar(58.0),  ev(ACTIONS, 'listen')),            # AI replies Bar 58-59 (fm+echo)!
+            (gbar(60.0),  ev(ACTIONS, 'play')),              # Split-Fiction duet Bars 60-67
+            # Part II Bars 68-79: Continued Face-to-Face Home AI Duet call-and-response!
+            (gbar(68.0),  ev(ACTIONS, 'play')),              # Alan leads Bar 68-69
+            (gbar(70.0),  ev(ACTIONS, 'listen')),            # AI replies Bar 70-71 (echo+fm)!
+            (gbar(72.0),  ev(ACTIONS, 'play')),              # Alan & AI trade Bar 72-73
+            (gbar(74.0),  ev(ACTIONS, 'listen')),            # AI replies Bar 74-75 (sine+fm+echo)!
+            (gbar(76.0),  ev(ACTIONS, 'play')),              # Both jam together Bar 76-157!
+            # Part II Finale Curtain Call (after river plunge surfaces at Bar 159.5!)
+            (gbar(159.5), ev(ACTIONS, 'bow')),               # Warm bow on floating walnut boat
+            (gbar(160.5), ev(ACTIONS, 'wave')),              # Curtain-call wave!
         ]),
-        mk_stage("stage-variant", "variant", "Stage · 角色 Variant", 0, 10, [
-            (0, 0/10),                           # alan throughout Prologue & Part I!
+        mk_stage("stage-variant", "variant", "Stage · 角色 Variant", 0, len(VARIANTS) - 1, [
+            # Strict 1:1 Timbre <-> Character mapping (ALL 9 unique characters appear, ZERO random duplicates!)
+            (gbar(1.0),   ev(VARIANTS, 'alan')),
+            (gbar(84.0),  ev(VARIANTS, 'cyber')),            # Bar 84-91: Cyber Ocean (ap-eplug + ap-acid, NO HALO!)
+            (gbar(92.0),  ev(VARIANTS, 'alan')),             # Bar 92-95: Split-Fiction (Left: Alan, Right: Cyber guest!)
+            (gbar(96.0),  ev(VARIANTS, 'alan')),             # Bar 96-99: Globe + Remote Trio
+            (gbar(100.0), ev(VARIANTS, 'qipao')),            # Bar 100: Strings -> Qipao
+            (gbar(101.0), ev(VARIANTS, 'acg')),              # Bar 101-105: Kawaii -> ACG Cat-Ear
+            (gbar(106.0), ev(VARIANTS, 'cyber')),            # Bar 106-109: Acid+Drums -> Cyber
+            (gbar(110.0), ev(VARIANTS, 'furry')),            # Bar 110-113: Furry Bounce -> Furry Fox
+            (gbar(114.0), ev(VARIANTS, 'yunnan')),           # Bar 114-115: Strings -> Yunnan Brocade on Big River!
+            (gbar(116.0), ev(VARIANTS, 'acg')),              # Bar 116-117: Kawaii -> ACG Cat-Ear
+            (gbar(118.0), ev(VARIANTS, 'taishan')),          # Bar 118-119: Acid+Drums -> Mt. Tai Uncle on Storm Ocean!
+            (gbar(120.0), ev(VARIANTS, 'bearded')),          # Bar 120-121: Hulusi -> Bearded Uncle in HK Sai Kung!
+            (gbar(122.0), ev(VARIANTS, 'alan')),             # Bar 122-161: Alan returns for Globe -> Park Reunion -> Finale!
         ]),
-        mk_stage("stage-shader", "charShader", "Stage · 人物 Shader", 0, 6, [
-            (0, 0/6),                            # toon (Office + Party + Lonely + Solo Boat — cohesive warm toon!)
+        mk_stage("stage-shader", "charShader", "Stage · 人物 Shader", 0, len(SHADERS) - 1, [
+            (gbar(1.0),   ev(SHADERS, 'toon')),
+            (gbar(84.0),  ev(SHADERS, 'chromatic-glitch')),  # Cyber Ocean glitch aesthetic (clean, NO halo!)
+            (gbar(92.0),  ev(SHADERS, 'toon')),              # Alan stays warm toon in Split-Fiction (Cyber guest uses wireframe!)
+            (gbar(106.0), ev(SHADERS, 'chromatic-glitch')),  # Cyber relay solo
+            (gbar(110.0), ev(SHADERS, 'toon')),              # Cohesive warm toon across Furry, Yunnan, Storm, Sai Kung, Park & Finale!
         ]),
-        mk_stage("stage-post", "postStyle", "Stage · 后期风格 Post", 0, 3, [
-            (0, 0/3),                            # toon (crisp 60fps throughout Prologue & Part I!)
+        mk_stage("stage-post", "postStyle", "Stage · 后期风格 Post", 0, len(POSTS) - 1, [
+            (gbar(1.0),   ev(POSTS, 'toon')),
+            (gbar(84.0),  ev(POSTS, 'cyber-glitch')),        # Electronic cyber drop (zero canvas resize flicker!)
+            (gbar(92.0),  ev(POSTS, 'toon')),                # Clean Split-Fiction & Globe
+            (gbar(106.0), ev(POSTS, 'cyber-glitch')),        # Cyber relay solo
+            (gbar(110.0), ev(POSTS, 'toon')),                # Crisp warm toon through Park Reunion, Bird Sky & Finale!
         ]),
-        mk_stage("stage-guests", "guests", "Stage · 群像 Guests", 0, 5, [
-            (0, 0/5),                            # none (alone at office desk)
-            (int(2.5 * 1920), 5/5),              # office-party (2 understated neutral colleagues holding cups!)
-            (int(5.5 * 1920), 0/5),              # none (colleagues wave & walk out during farewell!)
-            (14 * 1920, 0/5),                    # none throughout ALL of River Intro & Part I (Alan practices alone!)
+        mk_stage("stage-guests", "guests", "Stage · 群像 Guests", 0, len(GUESTS) - 1, [
+            (gbar(1.0),   ev(GUESTS, 'none')),
+            (gbar(3.5),   ev(GUESTS, 'office-party')),       # 2 distinct colleagues holding upright cups
+            (gbar(6.5),   ev(GUESTS, 'none')),
+            (gbar(52.0),  ev(GUESTS, 'ai-duet')),            # Bar 52-59: Home Face-to-Face AI Companion!
+            (gbar(60.0),  ev(GUESTS, 'saikung-duet')),       # Bar 60-67: Split-Fiction with Bearded Uncle in HK Sai Kung!
+            (gbar(68.0),  ev(GUESTS, 'ai-duet')),            # Bar 68-80: BACK TO Home Face-to-Face AI Companion!
+            (gbar(81.0),  ev(GUESTS, 'none')),               # Bar 81-83: Clean Tablet Close-Up ("Let's Go Electric!")
+            (gbar(84.0),  ev(GUESTS, 'none')),               # Bar 84-91: Cyber solo
+            (gbar(92.0),  ev(GUESTS, 'cyber-duet')),         # Bar 92-95: Split-Fiction (Left: Alan, Right: Cyber!)
+            (gbar(96.0),  ev(GUESTS, 'remote-trio')),        # Bar 96-99: Globe + 3 unique remote friends (bearded, yunnan, acg)
+            (gbar(100.0), ev(GUESTS, 'none')),               # Bar 100-121: Personal-World Relay soloists
+            (gbar(122.0), ev(GUESTS, 'remote-trio')),        # Bar 122-123: Globe convergence
+            (gbar(124.0), ev(GUESTS, 'plaza-build')),        # Bar 124-129: 3 unique friends arrive (qipao, yunnan, bearded)
+            (gbar(130.0), ev(GUESTS, 'plaza-full')),         # Bar 130-157: ALL 6 unique friends + Alan = 7 distinct musicians!
+            (gbar(158.0), ev(GUESTS, 'none')),               # Bar 158-161: River Plunge -> Solo Alan Finale!
         ]),
-        mk_stage("stage-split", "split", "Stage · 分屏 Split", 0, 2, [(0, 0/2)]),
+        mk_stage("stage-split", "split", "Stage · 分屏 Split", 0, len(SPLITS) - 1, [
+            (gbar(1.0),   ev(SPLITS, 'off')),
+            (gbar(60.0),  ev(SPLITS, 'manga-home')),         # Bar 60-67: Split-Fiction Home <-> HK Sai Kung!
+            (gbar(68.0),  ev(SPLITS, 'off')),                # Bar 68: Clean return to Home Face-to-Face AI Duet!
+            (gbar(92.0),  ev(SPLITS, 'manga-cyber')),        # Bar 92-95: Split-Fiction Yunnan <-> Cyber Ocean!
+            (gbar(96.0),  ev(SPLITS, 'off')),
+        ]),
         mk_stage("stage-split-angle", "splitAngle", "Stage · 分屏角度 SplitAngle", -90, 90, [
-            (0, 0.5),                                      # 0 deg vertical default
-            (OFFSET_P2 + 12 * 1440, 0.5),                  # Part II Bar 13: manga-home opens 0 deg
-            (OFFSET_P2 + 15 * 1440, (16 + 90) / 180.0),    # Bar 16: gentle Split Fiction tilt +16 deg
-            (OFFSET_P2 + 18 * 1440, (-12 + 90) / 180.0),   # Bar 19: counter-swing -12 deg
-            (OFFSET_P2 + 20 * 1440, 0.5),                  # Bar 21: return 0 deg
-            (OFFSET_P2 + 44 * 1440, 0.5),                  # Part II Bar 45: manga-cyber opens 0 deg
-            (OFFSET_P2 + 45 * 1440, (22 + 90) / 180.0),    # Bar 46: bold cyber tilt +22 deg!
-            (OFFSET_P2 + 47 * 1440, (-18 + 90) / 180.0),   # Bar 48: swing -18 deg!
-            (OFFSET_P2 + 48 * 1440, 0.5),                  # Bar 49: return 0 deg
+            (gbar(1.0),   0.5),
+            (gbar(60.0),  0.5),
+            (gbar(62.0),  (16 + 90) / 180.0),
+            (gbar(65.0),  (-14 + 90) / 180.0),
+            (gbar(68.0),  0.5),
+            (gbar(92.0),  0.5),
+            (gbar(93.0),  (22 + 90) / 180.0),
+            (gbar(94.0),  (-18 + 90) / 180.0),
+            (gbar(96.0),  0.5),
         ], 1, "linear"),
         mk_stage("stage-note", "note", "Stage · 葫芦丝指法音高 Note", 0, 127, extract_hulusi_note_lane(tracks, assets, tempo_segs)),
-        mk_stage("stage-distortion", "distortion", "Stage · 鱼眼畸变 Distortion", -0.2, 0.85, [(0, 0.19)], 0.01, "linear"),
-        mk_stage("stage-chromatic", "chromatic", "Stage · RGB色差 Chromatic", 0.0, 0.03, [(0, 0.0)], 0.001, "linear"),
+        mk_stage("stage-distortion", "distortion", "Stage · 鱼眼畸变 Distortion", -0.2, 0.85, [
+            (gbar(1.0),   (0.0 - (-0.2)) / 1.05),            # Exact 0.0 (no stray post-pass flicker!)
+            (gbar(84.0),  (0.22 - (-0.2)) / 1.05),           # Cyber Ocean subtle kinetic wide lens
+            (gbar(92.0),  (0.0 - (-0.2)) / 1.05),
+            (gbar(145.0), (0.28 - (-0.2)) / 1.05),           # Drukqs climax fisheye punch
+            (gbar(154.0), (0.0 - (-0.2)) / 1.05),            # Clean wide sky for Bird Carry & Finale
+        ], 0.01, "linear"),
+        mk_stage("stage-chromatic", "chromatic", "Stage · RGB色差 Chromatic", 0.0, 0.03, [
+            (gbar(1.0),   0.0),
+            (gbar(84.0),  0.008 / 0.03),
+            (gbar(92.0),  0.0),
+            (gbar(106.0), 0.009 / 0.03),
+            (gbar(110.0), 0.0),
+        ], 0.001, "linear"),
         mk_stage("stage-flash", "invertFlash", "Stage · 闪白反相 Flash", 0.0, 1.0, [(0, 0.0)], 0.01, "linear"),
     ]
-    for ln in p1_stage_seed:
+    for ln in unified_stage_lanes:
         master_lanes[(ln["device"], ln["address"])] = ln
 
     for lane in p2_lanes:
@@ -499,19 +663,9 @@ def main() -> None:
                 ] + shifted_pts
                 ln["points"] = dedup_points(pts)
                 master_lanes[key] = ln
-            elif key in master_lanes:
-                # Safely rescale Part II normalized discrete values if the enum grew in stage-automation.ts!
-                old_hi = float(ln.get("max", 1.0))
-                old_lo = float(ln.get("min", 0.0))
-                new_hi = float(master_lanes[key].get("max", old_hi))
-                new_lo = float(master_lanes[key].get("min", old_lo))
-                if (old_hi != new_hi or old_lo != new_lo) and (new_hi > new_lo):
-                    rescaled = []
-                    for pt in shifted_pts:
-                        phys = old_lo + float(pt["value"]) * (old_hi - old_lo)
-                        rescaled.append({"tick": pt["tick"], "value": (phys - new_lo) / (new_hi - new_lo)})
-                    shifted_pts = rescaled
-                master_lanes[key]["points"] = dedup_points(master_lanes[key]["points"] + shifted_pts)
+            elif ln["device"] == "stage":
+                # Replaced completely by our clean beat-locked unified_stage_lanes above (ZERO shifted legacy indices!)
+                continue
             else:
                 ln["points"] = dedup_points(shifted_pts)
                 master_lanes[key] = ln
@@ -519,14 +673,6 @@ def main() -> None:
             ln["id"] = f"p2-{ln['id']}"
             ln["points"] = dedup_points(shifted_pts)
             track_lanes.append(ln)
-
-    # Keep Solo Boat Finale (Part II Bar 107+) in warm cohesive toon shading (NOT ink-outline / dither-ink!)
-    finale_tick = OFFSET_P2 + 106 * 1440
-    for key in [("stage", "charShader"), ("stage", "postStyle")]:
-        if key in master_lanes:
-            pts = [pt for pt in master_lanes[key]["points"] if pt["tick"] < finale_tick]
-            pts.append({"tick": finale_tick, "value": 0.0})
-            master_lanes[key]["points"] = dedup_points(pts)
 
     automation = list(master_lanes.values()) + track_lanes
 
