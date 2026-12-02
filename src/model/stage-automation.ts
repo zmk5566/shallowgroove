@@ -2,12 +2,12 @@ import {normalizedValue,physicalValue} from './automation.ts';
 import type {Project} from './project.ts';
 
 export const STAGE_WORLDS=['river','yunnan','globe','kl-home','saikung-home','park-plaza','big-river','storm-ocean','cyber-ocean','acg-room','furry-camp','retirement-party','office-desk'] as const;
-export const STAGE_CAMERAS=['hero','orbit','fingering','fisheye-rush','top-plaza','globe-dive','duet-home','orbit-360','office-desk','party-wide','party-farewell','lonely-room','flyer-closeup','cake-pillow','window-timelapse','boat-distant','tablet-electric','river-drift','bamboo-canopy','cyber-low-dutch','relay-closeup','relay-low-arc','plaza-cuts','bird-carry','bird-plunge','river-poetic-pull'] as const;
+export const STAGE_CAMERAS=['hero','orbit','fingering','fisheye-rush','top-plaza','globe-dive','duet-home','orbit-360','office-desk','party-wide','party-farewell','lonely-room','flyer-closeup','cake-pillow','window-timelapse','boat-distant','tablet-electric','river-drift','bamboo-canopy','cyber-low-dutch','relay-closeup','relay-low-arc','plaza-cuts','bird-carry','bird-plunge','river-poetic-pull','hulusi-zoom-in','hulusi-zoom-out'] as const;
 export const STAGE_VARIANTS=['alan','yunnan','taishan','qipao','student','bearded','acg','furry','cyber','colleague','colleague-b'] as const;
 export const STAGE_SHADERS=['toon','dither-1bit','ink-outline','hologram','chromatic-glitch','thermal','wireframe'] as const;
 export const STAGE_POST_STYLES=['toon','dither-ink','dither-color','cyber-glitch'] as const;
 export const STAGE_GUESTS=['none','ai-duet','plaza-build','plaza-full','remote-trio','office-party','saikung-duet','cyber-duet'] as const;
-export const STAGE_SPLITS=['off','manga-home','manga-cyber'] as const;
+export const STAGE_SPLITS=['off','manga-home','manga-cyber','quad-4','penta-5','octa-9'] as const;
 export const STAGE_ACTIONS=['play','work-finish','toast','wave','sit-lonely','look-flyer','pickup-hulusi','row','listen','bow','row-loop','reveal'] as const;
 
 export interface StageControlSpec {

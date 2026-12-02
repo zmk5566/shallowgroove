@@ -1,9 +1,10 @@
 import {isLooperNode,oscSignalKey,isPerformanceUnitSource,retriggerDivisions,type PerformanceGraph,type PerformanceNode} from '../model/performance.ts';
+import type {TrackInput} from '../model/track-input.ts';
 const syncBeats=retriggerDivisions.map(option=>option.beats).sort((a,b)=>a-b);
 const clamp=(n:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,n));
-type Output={track:number;channel:number;looper?:string;keyboard?:string};
+type Output={track:number;channel:number;looper?:string;keyboard?:string;inputChannel?:number;transpose?:number};
 const sameSink=(a:Output,b:Output)=>a.track===b.track&&a.looper===b.looper&&a.keyboard===b.keyboard;
-type Track={id:string;midi_channel:number};
+type Track={id:string;midi_channel:number;kind?:'audio'|'synth';monitor?:boolean;input?:TrackInput};
 type StreamRoute={kind:'ai'|'keyboard'|'device';source:string;output:Output};
 type Held={routeId?:string;output:Output;notes:Set<number>;pedal:boolean};
 type Voice={nodeId:string;pitch:number;velocity:number;lengthMs:number;trigger?:string;oscKey?:string;risingId?:string;gate?:string;output:Output};
@@ -75,10 +76,13 @@ export class PerformanceMidi {
  }
  input(deviceId:string,data:number[]){
   if(data.length<2||data[0]<128||data[0]>=240)return;
+  const kind=data[0]>>4,ch=data[0]&15;
   for(const output of this.inputs.get(deviceId)?.values()??[]){
-   const owner=JSON.stringify(['input',deviceId,output.track,data[0]&15]);
-   if((data[0]>>4)===11&&[120,123].includes(data[1])){this.release(owner);continue;}
-   this.deliver(owner,output,data);
+   if(output.inputChannel&&ch+1!==output.inputChannel)continue;
+   const owner=JSON.stringify(['input',deviceId,output.track,ch]);
+   if(kind===11&&[120,123].includes(data[1])){this.release(owner);continue;}
+   const routed=(output.transpose&&(kind===8||kind===9))?[data[0],clamp(data[1]+output.transpose,0,127),...data.slice(2)]:data;
+   this.deliver(owner,output,routed);
   }
  }
  disconnect(deviceId:string){
@@ -99,11 +103,25 @@ export class PerformanceMidi {
   const voices=new Map<string,Voice>(),pulses=new Map<string,Pulse>();
   const now=this.now(),web=new Set(webDevices);
   const inputsOf=new Map(routes.filter(r=>r.input!=='midi').map(r=>[JSON.stringify([r.target,r.input]),r]));
-  function addInput(id:string,track:number){
+  function addInput(id:string,track:number,inputChannel?:number,transpose?:number){
    let targets=inputs.get(id);if(!targets){targets=new Map();inputs.set(id,targets);}
-   targets.set(track,{track,channel:tracks[track].midi_channel-1});
+   targets.set(track,{track,channel:tracks[track].midi_channel-1,inputChannel,transpose});
   }
-  if(tracks[armed])for(const id of web)addInput(id,armed);
+  const routeTrackMidi=(trackIndex:number)=>{
+   const t=tracks[trackIndex];
+   if(!t||t.kind==='audio'||t.input?.kind==='osc')return;
+   const deviceFilter=t.input?.kind==='midi'?t.input.deviceId:undefined;
+   const inputChannel=t.input?.kind==='midi'?t.input.channel:undefined;
+   const transpose=t.input?.kind==='midi'?t.input.transpose:undefined;
+   for(const id of web){
+    if(deviceFilter&&deviceFilter!==id)continue;
+    addInput(id,trackIndex,inputChannel,transpose);
+   }
+  };
+  if(tracks[armed])routeTrackMidi(armed);
+  if(!graph){
+   for(let i=0;i<tracks.length;i++)if(tracks[i].monitor)routeTrackMidi(i);
+  }
   const readings=this.readings;
   for(const id of Object.keys(readings))delete readings[id];
   function control(target:string,input:string,fallback:number,normalized:(n:number)=>number,inUnits:(n:number)=>number,disconnect?:number){
@@ -203,7 +221,10 @@ export class PerformanceMidi {
    }
   }
   for(const [id,targets] of this.inputs){
-   for(const [track,target] of targets)if(inputs.get(id)?.get(track)?.channel!==target.channel)this.releaseInput(id,track);
+   for(const [track,target] of targets){
+    const next=inputs.get(id)?.get(track);
+    if(!next||next.channel!==target.channel||next.inputChannel!==target.inputChannel||next.transpose!==target.transpose)this.releaseInput(id,track);
+   }
   }
   for(const [id,v] of this.voices){
    const next=voices.get(id);

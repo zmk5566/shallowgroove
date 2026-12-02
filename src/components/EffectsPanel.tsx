@@ -39,7 +39,7 @@ export function EffectsPanel({focused=false,onLibraryApply,onLibrarySaved,drafts
  const rack=ready?engine.effects?.chain(track):undefined;
  async function act(fn:()=>unknown|Promise<unknown>){setBusy(true);onError('');try{await fn();refresh();}catch(e){onError(String(e));}finally{setBusy(false);}}
  if(focused){
-  if(selectedDevice==='instrument')return <>{children}</>;
+  if(selectedDevice==='instrument'||selectedDevice==='input')return <>{children}</>;
   const index=rack?.effects.findIndex(d=>d.id===selectedDevice)??-1,device=rack?.effects[index];
   if(!device)return null;
   return <fieldset disabled={busy} className="focused-effect"><EffectCard key={device.id} focused selected draft={drafts[device.id]}

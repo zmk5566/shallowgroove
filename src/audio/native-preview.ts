@@ -168,6 +168,10 @@ export class NativePreview {
   this.performanceRouteKey=key;this.performanceRoutes=routes;
   this.send({op:'setPerformanceMidiRoutes',routes});
  }
+ async setTrackMonitors(tracks:Array<{track:number;monitor:boolean;audioInputMode:'stereo'|'left'|'right';audioInputGain:number;midiDeviceId:string;midiChannel:number;transpose:number}>,audioCapture:boolean){
+  if(this.closed)return;
+  await this.bridge.request({op:'setTrackMonitors',audioCapture,tracks});
+ }
  probeRequest=(command:NativeMessage)=>{
   if(this.closed)return Promise.reject(Error('Native session closed'));
   return this.bridge.request(command);

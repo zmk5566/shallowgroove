@@ -1,4 +1,7 @@
 import fluteCode from '../patches/cyhulu/flute.dsp?raw';
+import {TrackInputPanel,type TrackParamOption} from './components/TrackInputPanel';
+import {TrackOscRouter,type TrackOscActivity} from './audio/track-osc-input';
+import {defaultTrackInput,type TrackOscInput} from './model/track-input';
 import {audioInputExample} from './model/audio-input-example';
 import {cyhuluLooperGraph,fluteGraph} from './model/cyhulu-flute';
 import {nativeGraph,nativeSequence} from './audio/native-preview';
@@ -256,8 +259,8 @@ export default function App(){
   if(!window.sgOsc)return '';
   await signals.initialize();
   const saved=signals.snapshot().osc.endpoints.find(e=>e.id==='cyhulu');
-  if(saved)return '';
-  const endpoint={id:'cyhulu',name:'CyHulu',host:'0.0.0.0',port:12000,enabled:true};
+  if(saved?.enabled)return '';
+  const endpoint=saved?{...saved,enabled:true}:{id:'cyhulu',name:'CyHulu',host:'0.0.0.0',port:12000,enabled:true};
   try{await signals.configure({op:'put',endpoint});return '';}
   catch(error){
    await signals.configure({op:'put',endpoint:{...endpoint,enabled:false}});
@@ -268,7 +271,8 @@ export default function App(){
   const data=readDocument(text),replacement=new AudioEngine();
   try{
    await hydrate(replacement,data.session,false);
-   const usesCyHulu=data.session.project.performance?.nodes.some(n=>n.kind==='osc-input'&&n.endpointId==='cyhulu');
+   const usesCyHulu=data.session.project.performance?.nodes.some(n=>n.kind==='osc-input'&&n.endpointId==='cyhulu')
+    ||data.session.project.tracks.some(t=>t.input?.kind==='osc'&&(t.input.endpointId??'default')==='cyhulu');
    const listenerIssue=usesCyHulu?await prepareCyHuluListener():'';
    const loadDescription=descriptorFiles[`../track-descriptions/${data.editor.exampleId}.json`];
    const description=await loadDescription?.().catch(()=>null);
@@ -343,7 +347,9 @@ export default function App(){
     if(spec.buses?.master)replacement.effects.setMaster(spec.buses.master.level??1,spec.buses.master.muted??false);
     replacement.updateMix(replacement.project!);
    }
-   await installProject(replacement,{conversationProject:crypto.randomUUID(),exampleId:id,soundSet:preset,codeDrafts:{}},(description??null) as DescriptionFile|null);history.current=new History();
+   const usesCyHulu=(replacement.project?.tracks??[]).some(t=>t.input?.kind==='osc'&&(t.input.endpointId??'default')==='cyhulu');
+   const listenerIssue=usesCyHulu?await prepareCyHuluListener():'';
+   await installProject(replacement,{conversationProject:crypto.randomUUID(),exampleId:id,soundSet:preset,codeDrafts:{}},(description??null) as DescriptionFile|null);history.current=new History();if(listenerIssue)setError(listenerIssue);
   }
   catch(e){if(engine.current!==replacement)await replacement.dispose();throw e;}
  }
@@ -553,20 +559,82 @@ export default function App(){
   const previous=midiRouting.current;
   if(previous){previous.router.stop();previous.engine.native?.setPerformanceMidiRoutes([]);midiRouting.current=null;}
  }
+ const trackOscRouter=useRef(new TrackOscRouter());
+ const [oscActivity,setOscActivity]=useState<TrackOscActivity|null>(null);
+ const oscPaint=useRef(0);
+ function recordMidiMessage(trackIndex:number,data:number[],nativePosition?:number){
+  const e=engine.current;
+  if(!e.project||trackIndex<0||trackIndex>=e.project.tracks.length||busy||library.manager.state.home||library.manager.state.busy||!ready||data.length!==3||![8,9,11,14].includes(data[0]>>4))return;
+  if(waitingForInput.current&&e.playing)beginTake();
+  const track=e.project.tracks[trackIndex];
+  let tick=recordingTick();
+  if(tick!==null&&nativePosition!==undefined&&Number.isFinite(nativePosition))tick=Math.round(secondsToTick(e.timingProject??e.project,nativePosition));
+  if(tick!==null&&take.current){
+   if(take.current.canAppend(track))take.current.midi(track,data,tick);
+   else{finishTake(tick);notifyRecording('轨道 MIDI 事件已满，录制已结束 / Track MIDI capacity reached. Take saved.');}
+  }
+ }
+ function applyTrackOscExpression(trackIndex:number,input:TrackOscInput,normalized:number){
+  const e=engine.current,track=e.project?.tracks[trackIndex];
+  if(!track||track.kind==='audio')return;
+  const mode=input.expressionMode??'auto';
+  if(mode==='none'||mode==='velocity')return;
+  const ch=(track.midi_channel-1)&15;
+  if(mode==='cc'){
+   e.monitorMidi(trackIndex,[0xB0|ch,(input.expressionCc??2)&127,Math.max(0,Math.min(127,Math.round(normalized*127)))]);
+   return;
+  }
+  const applyParam=(device:string,address:string)=>{
+   const lane={trackId:track.id,device,address};
+   const target=e.automationTarget(lane);
+   if(!target)return false;
+   const value=target.control.min+(target.control.max-target.control.min)*normalized;
+   if(device==='instrument'){
+    const v=e.voices[trackIndex];
+    if(!v)return false;
+    v.values[address]=value;
+    if(e.native)e.native.parameter(trackIndex,'instrument',address,value);
+    else v.node.setParamValue(address,value);
+    return true;
+   }
+   const fx=e.effects?.chain(trackIndex).effects.find(d=>d.id===device);
+   if(!fx)return false;
+   fx.values[address]=value;
+   if(e.native)e.native.parameter(trackIndex,fx.id,address,value);
+   else fx.node.setParamValue(address,value);
+   return true;
+  };
+  if(mode==='param'&&input.expressionDevice&&input.expressionAddress){
+   applyParam(input.expressionDevice,input.expressionAddress);
+   return;
+  }
+  const trackControls=controls[trackIndex]??(e.voices[trackIndex]?e.describe(e.voices[trackIndex].node):[]);
+  const breath=trackControls.find(c=>/breath/i.test(c.label)||/breath/i.test(c.address));
+  if(breath&&applyParam('instrument',breath.address))return;
+  e.monitorMidi(trackIndex,[0xB0|ch,(input.expressionCc??2)&127,Math.max(0,Math.min(127,Math.round(normalized*127)))]);
+ }
  useEffect(()=>{
-  engine.current.setMonitorTrack(workspaceView==='performance'?-1:engine.current.project?.tracks.findIndex(t=>t.id===armed)??-1);
- },[armed,project,engine.current,workspaceView]);
+  const e=engine.current,perf=workspaceView==='performance';
+  e.setMonitorTrack(perf?-1:e.project?.tracks.findIndex(t=>t.id===armed)??-1);
+  if(ready&&project){
+   e.syncTrackMonitors(project.tracks,perf);
+   trackOscRouter.current.sync({
+    tracks:project.tracks,
+    armedTrackId:armed,
+    performanceMode:perf,
+    sendMidi:(trackIdx,data)=>e.monitorMidi(trackIdx,data),
+   });
+   if(!perf&&!e.native&&project.tracks.some(t=>t.monitor&&t.kind!=='audio'&&defaultTrackInput(t).kind==='midi')){
+    void midi.connect().catch(()=>{});
+   }
+   if(!perf&&project.tracks.some(t=>t.monitor||t.input?.kind==='osc'))syncMidiRouting();
+  }
+ },[armed,project,ready,engine.current,workspaceView]);
  const handleInput=useEffectEvent((data:number[],nativePosition?:number,nativeTrack?:number)=>{
   if(engine.current.native&&nativePosition===undefined)return;
   const e=engine.current,i=e.project?.tracks.findIndex(t=>t.id===armed)??-1;
-  if(i<0||(nativeTrack!==undefined&&nativeTrack!==i)||busy||library.manager.state.home||library.manager.state.busy||!ready||data.length!==3||![8,9,11,14].includes(data[0]>>4))return;
-  if(waitingForInput.current&&e.playing)beginTake();
-  const track=e.project!.tracks[i];
-  let tick=recordingTick();
-  if(tick!==null&&nativePosition!==undefined&&Number.isFinite(nativePosition))tick=Math.round(secondsToTick(e.timingProject??e.project!,nativePosition));
-
-  if(tick!==null&&take.current){if(take.current.canAppend(track))take.current.midi(track,data,tick);
-   else{finishTake(tick);notifyRecording('轨道 MIDI 事件已满，录制已结束 / Track MIDI capacity reached. Take saved.');}}
+  if(i<0||(nativeTrack!==undefined&&nativeTrack!==i))return;
+  recordMidiMessage(i,data,nativePosition);
  });
  const midi=useMidiKeyboard((data,deviceId,at)=>{
   if(engine.current.native||!ready||busy||library.manager.state.home||library.manager.state.busy)return;
@@ -634,7 +702,13 @@ export default function App(){
  }
  function missingInput(){
   if(project?.hardwareMappings?.some(m=>m.enabled))return '';
-  if(!project?.tracks.some(t=>t.id===armed))return locale==='zh-CN'?'请点轨道上的 ● 选择 MIDI 录制轨，或启用 HexBlocks 参数绑定。':'Arm a MIDI track or enable a HexBlocks mapping.';
+  const armedTrack=project?.tracks.find(t=>t.id===armed);
+  if(!armedTrack)return locale==='zh-CN'?'请点轨道上的 ● 选择 MIDI 录制轨，或启用 HexBlocks 参数绑定。':'Arm a MIDI track or enable a HexBlocks mapping.';
+  if(armedTrack.input?.kind==='osc'){
+   const epId=armedTrack.input.endpointId??'default';
+   const enabled=signals.snapshot().osc.endpoints.some(e=>e.id===epId&&e.enabled);
+   return enabled?'':(locale==='zh-CN'?`请开启 OSC 端点 (${epId}) 监听。`:`Enable the OSC endpoint (${epId}) to record.`);
+  }
   return midiInventory().some(d=>d.enabled)?'':locale==='zh-CN'?'请连接键盘并启用 MIDI 输入。':'Connect and enable a MIDI input.';
  }
  function startArmedTake(){
@@ -663,10 +737,31 @@ export default function App(){
   if(graph.nodes.some(n=>n.kind==='threshold'||n.kind==='switch'||n.kind==='clock'))applyHardwareFrame(at);
  });
  const receiveOsc=useEffectEvent((messages:OscMessage[])=>{
-  const graph=engine.current.project?.performance;
+  const e=engine.current,graph=e.project?.performance,perf=workspaceView==='performance';
+  const activeReady=ready&&!busy&&!library.manager.state.home&&!library.manager.state.busy&&!historyLock.current;
   for(const msg of messages){
    if(!signals.receive(msg))continue;
-   if(!graph||!ready||busy||library.manager.state.home||library.manager.state.busy||historyLock.current)continue;
+   if(activeReady&&e.project){
+    trackOscRouter.current.receive(msg,{
+     tracks:e.project.tracks,
+     armedTrackId:armed,
+     performanceMode:perf,
+     sendMidi:(trackIdx,data,recordable)=>{
+      e.monitorMidi(trackIdx,data);
+      if(recordable)recordMidiMessage(trackIdx,data);
+     },
+     setExpression:(trackIdx,input,normalized)=>applyTrackOscExpression(trackIdx,input,normalized),
+    });
+    const now=performance.now();
+    if(typeof selected==='number'&&now-oscPaint.current>=60){
+     const selTrack=e.project.tracks[selected];
+     if(selTrack?.input?.kind==='osc'){
+      oscPaint.current=now;
+      setOscActivity(trackOscRouter.current.activity(selTrack.id));
+     }
+    }
+   }
+   if(!graph||!activeReady)continue;
    const oscSources=graph.nodes.filter(n=>n.kind==='osc-input'&&n.address===msg.address&&(n.endpointId??'default')===(msg.endpointId??'default'));
    const drives=(input:'gate'|'trigger')=>graph.routes?.some(r=>r.input===input&&oscSources.some(n=>n.id===r.source));
    const clockRoutes=graph.routes?.filter(r=>(r.input==='reset'||r.input==='tap')&&oscSources.some(n=>n.id===r.source))??[];
@@ -789,10 +884,15 @@ export default function App(){
    let latestTick=-1;
    for(const tr of e.project.tracks){
     if(tr.mute||tr.kind==='audio')continue;
+    if(tr.monitor){
+     const liveOscPitch=trackOscRouter.current.activePitch(tr.id);
+     if(liveOscPitch!==null)activeByTrack.set(tr.id,{pitch:liveOscPitch,tick});
+     continue;
+    }
     let onPitch:number|null=null,onTick=-1;
     for(const ev of tr.events){
      if(ev.tick>tick)break;
-     const st=ev.status&0xf0;
+     const st=(ev.status??0)&0xf0;
      if(st===0x90&&ev.data[1]>0){onPitch=ev.data[0];onTick=ev.tick;}
      else if((st===0x80||(st===0x90&&ev.data[1]===0))&&ev.data[0]===onPitch){onPitch=null;}
     }
@@ -813,7 +913,12 @@ export default function App(){
    if(trackNotes.bearded===undefined&&activeNote!==null)trackNotes.bearded=activeNote;
    if(trackNotes.yunnan===undefined&&activeNote!==null)trackNotes.yunnan=activeNote;
   }
-  hexblocks.send({type:'stage_telemetry',low:Number(bands.low.toFixed(4)),mid:Number(bands.mid.toFixed(4)),high:Number(bands.high.toFixed(4)),rms:Number(bands.rms.toFixed(4)),kick:Number(bands.kick.toFixed(4)),bpm:Number(e.bpm.toFixed(2)),playing:e.playing,bar,beat,projectId,...(activeNote!==null?{activeNote}:{}),...(Object.keys(trackNotes).length?{trackNotes}:{}),...(stage?{stage}:{})});
+  const liveHulusi=trackOscRouter.current.liveHulusi();
+  if(liveHulusi?.note!==null&&liveHulusi?.note!==undefined){
+   activeNote=liveHulusi.note;
+   trackNotes.alan=liveHulusi.note;
+  }
+  hexblocks.send({type:'stage_telemetry',low:Number(bands.low.toFixed(4)),mid:Number(bands.mid.toFixed(4)),high:Number(bands.high.toFixed(4)),rms:Number(bands.rms.toFixed(4)),kick:Number(bands.kick.toFixed(4)),bpm:Number(e.bpm.toFixed(2)),playing:e.playing,bar,beat,projectId,...(activeNote!==null?{activeNote}:{}),...(Object.keys(trackNotes).length?{trackNotes}:{}),...(stage?{stage}:{}),...(liveHulusi?{liveHulusi:{note:liveHulusi.note,gate:liveHulusi.gate,breath:Number(liveHulusi.breath.toFixed(4)),...(liveHulusi.touches?{touches:liveHulusi.touches}:{})}}:{})});
  });
  useEffect(()=>{const timer=setInterval(()=>{signals.sensors(hexblocks.live.current.active?hexblocks.live.current.connectors:[],hexblocks.subscribe);signals.publish();applyHardwareFrame();sendStageTelemetry();},33);return()=>clearInterval(timer);},[]);
  function trackMenu(index:number){if(busy||assistantTurn.current)return;selectChannel(index);setMenuTrack(index);setRename(project!.tracks[index].name);trackDialog.current?.showModal();}
@@ -885,7 +990,19 @@ export default function App(){
   window.addEventListener('keydown',keydown);
   return()=>window.removeEventListener('keydown',keydown);
  },[]);
- function change(index:number,patch:Partial<Track>){if(!project)return;selectChannel(index);for(const key of ['gain','pan'] as const)if(patch[key]!==undefined)engine.current.overrideAutomation(project.tracks[index].id,'mixer',key);const next={...project,tracks:project.tracks.map((t,i)=>i===index?{...t,...patch}:t)};setProject(next);if(ready)engine.current.updateMix(next);}
+ function change(index:number,patch:Partial<Track>){
+  if(!project)return;
+  selectChannel(index);
+  for(const key of ['gain','pan'] as const)if(patch[key]!==undefined)engine.current.overrideAutomation(project.tracks[index].id,'mixer',key);
+  const next={...project,tracks:project.tracks.map((t,i)=>i===index?{...t,...patch}:t)};
+  setProject(next);
+  if(ready)engine.current.updateMix(next);
+  if(patch.monitor===true&&ready)void engine.current.resumeAudio().catch(()=>{});
+  const nextTrack=next.tracks[index];
+  if((patch.input?.kind==='osc'&&(patch.input.endpointId??'default')==='cyhulu')||(patch.monitor===true&&nextTrack.input?.kind==='osc'&&(nextTrack.input.endpointId??'default')==='cyhulu')){
+   void prepareCyHuluListener().then(issue=>{if(issue)setError(issue);});
+  }
+ }
  async function compile(){if(typeof selected!=='number')return;setBusy(true);setError('');try{const descriptors=await engine.current.replaceInstrument(selected,codes[selected]??assignedPatch(slug,project!.tracks[selected].id,soundSet).code);delete editorState.current.codeDrafts[project!.tracks[selected].id];setControls(s=>({...s,[selected]:descriptors}));setValues(s=>({...s,[selected]:{...engine.current.voices[selected].values}}));}catch(e){setError(String(e));}finally{setBusy(false);}}
  async function applyLibraryPatch(entry:LibraryEntry,replaceId?:string){
   if(busy||operationBusy.current||assistantTurn.current||historyLock.current)throw Error(locale==='zh-CN'?'工程正忙':'Project is busy');
@@ -920,7 +1037,7 @@ export default function App(){
   const currentInstrumentName=voice?.libraryRef?.name??(assignment?instrumentName(voice?.code??assignment.code,assignment.code,localize(assignment.patch?.name,locale,'Basic Faust synth'),locale==='zh-CN'?'自定义 Faust 音色':'Custom Faust instrument'):undefined);
   const description=descriptions?.tracks.find(d=>d.id===track?.id);
   const channelName=track?`CH ${Number(channel)+1} · ${track.user_named?track.name:localize(description?.name,locale,track.name)}`:channel==='master'?'Master':channel==='delay'?'A · Delay':'B · Reverb';
-  const label=`${channelName}${selection.device==='channel'?'':selection.device==='instrument'?` / ${currentInstrumentName}`:` / ${selectedEffect?(selectedEffect.libraryRef?.name??declaredPatchName(selectedEffect.code)??selectedEffect.kind):'Removed patch'}`}`;
+  const label=`${channelName}${selection.device==='channel'?'':selection.device==='input'?` / ${locale==='zh-CN'?'输入':'Input'}`:selection.device==='instrument'?` / ${currentInstrumentName}`:` / ${selectedEffect?(selectedEffect.libraryRef?.name??declaredPatchName(selectedEffect.code)??selectedEffect.kind):'Removed patch'}`}`;
   return {label,channel,track,assignment,rack,selectedEffect,voice,currentInstrumentName,description};
  }
  function performanceContext(){
@@ -1259,7 +1376,7 @@ export default function App(){
  function editAutomation(lane:AutomationLane){if(!project||busy)return;const lanes=[...(project.automation??[]).filter(l=>l.id!==lane.id&&!(l.trackId===lane.trackId&&l.device===lane.device&&l.address===lane.address)),lane];validateAutomation(lanes,project.timing.end_tick);const next={...project,automation:lanes};engine.current.setAutomationProject(next);setProject(next);}
  const showAutomation=useEffectEvent((detail:{device:string;address:string})=>{setSelectedDevice(detail.device==='mixer'?'channel':detail.device);setEnvelope(selected,true,JSON.stringify([detail.device,detail.address]));setCollapsed(c=>({...c,overview:false}));});
  useEffect(()=>{const show=(event:Event)=>showAutomation((event as CustomEvent).detail);window.addEventListener('shallowgroove-automation',show);return()=>window.removeEventListener('shallowgroove-automation',show);},[]);
- const selectedDeviceExists=selectedDevice==='channel'||selectedDevice==='instrument'||(ready&&!!engine.current.effects?.chain(selected)?.effects.some(d=>d.id===selectedDevice));
+ const selectedDeviceExists=selectedDevice==='channel'||selectedDevice==='input'||selectedDevice==='instrument'||(ready&&!!engine.current.effects?.chain(selected)?.effects.some(d=>d.id===selectedDevice));
  useEffect(()=>{if(!selectedDeviceExists)setSelectedDevice('channel');},[selectedDeviceExists]);
  const editingClip=project&&typeof selected==='number'&&workspaceView==='session'&&slotEditor?.track===project.tracks[selected]?.id&&inventory?.scenes.some(s=>s.id===slotEditor.scene&&s.slots.some(v=>v.trackId===slotEditor.track&&v.clipId===slotEditor.clip))?project.clips?.find(c=>c.id===slotEditor?.clip):undefined;
  const localEditor=useMemo(()=>project&&editingClip&&typeof selected==='number'?clipEditorProject(project,selected,editingClip):undefined,[project,editingClip,selected]);
@@ -1404,7 +1521,14 @@ export default function App(){
   </div>);
  }
  function openVersions(){projectAction(async()=>{if(!library.manager.state.id&&!await library.manager.save())return;setVersionsOpen(true);setZipHint(false);});}
- const deviceEditor=<section className="device-dock"><EffectsPanel focused={workspaceView==='performance'} onLibraryApply={applyLibraryPatch} onLibrarySaved={()=>{checkpoint();refreshMixer(n=>n+1);}} drafts={editorState.current.effectDrafts??{}} onDraft={(id,code)=>{editorState.current.effectDrafts??={};if(code===undefined)delete editorState.current.effectDrafts[id];else editorState.current.effectDrafts[id]=code;refreshMixer(n=>n+1);}} engine={engine.current} track={selected} locale={locale} ready={ready} busy={busy} playing={playing} setBusy={setBusy} onError={setError} selectedDevice={selectedDevice} onSelectDevice={setSelectedDevice}>{typeof selected==='number'&&showNotes&&<DevicePanel onInspect={()=>inspectDevice(engine.current,selected,undefined,activeName,locale==='zh-CN')} trackId={project.tracks[selected].id} selected={selectedDevice==='instrument'} onSelect={()=>setSelectedDevice('instrument')} key={project.tracks[selected].id} title={activeName} locale={locale} parameterLabels={engine.current.voices[trackIndex]?.code===assignment.code?(assignment.patch?.parameters??descriptions?.faust_instruments['shallow-synth-v1']?.parameters):undefined} channel={project.tracks[selected].midi_channel} controls={controls[selected]??[]} values={Object.fromEntries((controls[selected]??[]).map(c=>[c.address,engine.current.automationDisplay(project.tracks[selected].id,'instrument',c.address,values[selected]?.[c.address]??c.init)]))} code={codes[selected]??assignedPatch(slug,project.tracks[selected].id,soundSet).code} compiledCode={engine.current.voices[selected]?.code} onCode={s=>{editorState.current.codeDrafts[project.tracks[selected].id]=s;setCodes(c=>({...c,[selected]:s}));}} onParameter={parameter} onCompile={()=>void compile()} busy={busy} ready={ready} playing={playing}/>}</EffectsPanel></section>;
+ const selectedTrackParamOptions:TrackParamOption[]=typeof selected==='number'&&ready?[
+  ...(controls[selected]??[]).map(c=>({key:JSON.stringify(['instrument',c.address]),device:'instrument',address:c.address,label:`${locale==='zh-CN'?'乐器':'Inst'} · ${c.label}`})),
+  ...(engine.current.effects?.chain(selected).effects??[]).flatMap((fx,idx)=>fx.controls.filter(c=>c.label!=='BPM').map(c=>({key:JSON.stringify([fx.id,c.address]),device:fx.id,address:c.address,label:`FX ${idx+1} · ${c.label}`}))),
+ ]:[];
+ const selectedOscActivity=typeof selected==='number'&&project?.tracks[selected]?.input?.kind==='osc'
+  ?(oscActivity?.trackId===project.tracks[selected].id?oscActivity:trackOscRouter.current.activity(project.tracks[selected].id))
+  :null;
+ const deviceEditor=<section className="device-dock"><EffectsPanel focused={workspaceView==='performance'} onLibraryApply={applyLibraryPatch} onLibrarySaved={()=>{checkpoint();refreshMixer(n=>n+1);}} drafts={editorState.current.effectDrafts??{}} onDraft={(id,code)=>{editorState.current.effectDrafts??={};if(code===undefined)delete editorState.current.effectDrafts[id];else editorState.current.effectDrafts[id]=code;refreshMixer(n=>n+1);}} engine={engine.current} track={selected} locale={locale} ready={ready} busy={busy} playing={playing} setBusy={setBusy} onError={setError} selectedDevice={selectedDevice} onSelectDevice={setSelectedDevice}>{typeof selected==='number'&&workspaceView!=='performance'&&<TrackInputPanel track={project.tracks[selected]} trackIndex={selected} selected={selectedDevice==='input'} onSelect={()=>setSelectedDevice('input')} onChangeTrack={change} locale={locale} midiInputs={midiInventory()} signals={signals} paramOptions={selectedTrackParamOptions} activity={selectedOscActivity} onEnsureCyHulu={async()=>{const issue=await prepareCyHuluListener();if(issue)setError(issue);}} onError={setError}/>}{typeof selected==='number'&&showNotes&&<DevicePanel onInspect={()=>inspectDevice(engine.current,selected,undefined,activeName,locale==='zh-CN')} trackId={project.tracks[selected].id} selected={selectedDevice==='instrument'} onSelect={()=>setSelectedDevice('instrument')} key={project.tracks[selected].id} title={activeName} locale={locale} parameterLabels={engine.current.voices[trackIndex]?.code===assignment.code?(assignment.patch?.parameters??descriptions?.faust_instruments['shallow-synth-v1']?.parameters):undefined} channel={project.tracks[selected].midi_channel} controls={controls[selected]??[]} values={Object.fromEntries((controls[selected]??[]).map(c=>[c.address,engine.current.automationDisplay(project.tracks[selected].id,'instrument',c.address,values[selected]?.[c.address]??c.init)]))} code={codes[selected]??assignedPatch(slug,project.tracks[selected].id,soundSet).code} compiledCode={engine.current.voices[selected]?.code} onCode={s=>{editorState.current.codeDrafts[project.tracks[selected].id]=s;setCodes(c=>({...c,[selected]:s}));}} onParameter={parameter} onCompile={()=>void compile()} busy={busy} ready={ready} playing={playing}/>}</EffectsPanel></section>;
  return <><div className="app studio" inert={libraryBusy}><div className="project-filebar"><button onClick={()=>fileAction('home')}>{locale==='zh-CN'?'← 欢迎页':'← Home'}</button><strong>{library.state.name}{library.state.dirty?' *':''}</strong>{slug==='DaisyBell'&&<DaisyBellNotes zh={locale==='zh-CN'}/>}<span className="project-source">{library.state.source==='example'?'EXAMPLE':window.shallowgrooveDesktop?'LOCAL PROJECT':'BROWSER PROJECT'}</span><button disabled={!ready||busy||assistantTurn.current} onClick={()=>fileAction('save')} title="Cmd/Ctrl+S">{locale==='zh-CN'?'保存':'Save'}</button><button disabled={!ready||busy||assistantTurn.current} onClick={()=>fileAction('save-as')}>{locale==='zh-CN'?'另存为…':'Save as…'}</button><button disabled={!ready||busy||assistantTurn.current} onClick={()=>projectAction(exportProject)}>{locale==='zh-CN'?'导出 ZIP':'Export ZIP'}</button><button disabled={busy||assistantTurn.current} onClick={()=>importInput.current?.click()}>{locale==='zh-CN'?'导入':'Import'}</button>{window.shallowgrooveDesktop&&<button disabled={busy||assistantTurn.current} onClick={openVersions}>{locale==='zh-CN'?'版本':'Versions'}</button>}<span role="status" className="project-save-status">{library.state.dirty?(locale==='zh-CN'?'有未保存的修改':'Unsaved changes'):saveStatus}</span><div className="view-switch" role="group" aria-label={locale==='zh-CN'?'工作区视图':'Workspace view'}>
  {engine.current.sessionEngaged&&<button onClick={()=>engine.current.backToArrangement()}>{locale==='zh-CN'?'恢复编曲播放':'Back to arrangement'}</button>}
  {(['arrangement','session','performance'] as const).map(mode=>{const name=mode==='performance'?(locale==='zh-CN'?'演奏':'Performance'):mode==='session'?(locale==='zh-CN'?'现场':'Session'):(locale==='zh-CN'?'编曲':'Arrangement');return <button key={mode} title={name} aria-label={name} aria-pressed={workspaceView===mode} disabled={recording||!!countLabel} onClick={()=>setWorkspaceView(mode)}><i className={mode} aria-hidden="true"/></button>;})}</div></div><header className="transport"><h1>shallowgroove<span>音序 · 声音 · 机架</span></h1><span className="project-title-transport">{library.state.name}</span>

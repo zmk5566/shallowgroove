@@ -153,5 +153,47 @@ try{
  await command('load',{racks:[constant('0.25')]});
  const fresh=await command('performanceAudioRead');
  assert.equal(fresh.position,0);assert.equal(fresh.envelope,0);assert.equal(fresh.pcm,undefined);
+ // Arrangement per-track monitor mode: non-destructively bypasses pre-recorded MIDI & audio clips while passing live input through FX.
+ const clipFrames=512;
+ const clipBuf=Buffer.alloc(clipFrames*2);
+ for(let i=0;i<clipFrames;i++)clipBuf.writeInt16LE(Math.round(0.25*32768),i*2);
+ await command('load',{
+  audioAssets:{backing:{sampleRate:48000,channels:1,frames:clipFrames,pcm:clipBuf.toString('base64')}},
+  racks:[
+   {...constant('0.25'),effects:[fx('m-fx')]},
+   {audioTrack:true,instrument:'',effects:[fx('a-fx')]},
+  ],
+ });
+ await command('setTrackMonitors',{
+  audioCapture:true,
+  tracks:[
+   {track:0,monitor:true,audioInputMode:'stereo',audioInputGain:1,midiDeviceId:'',midiChannel:0,transpose:0},
+   {track:1,monitor:true,audioInputMode:'left',audioInputGain:2,midiDeviceId:'__none__',midiChannel:0,transpose:0},
+  ],
+ });
+ await command('play',{
+  events:[note(0,0)],
+  audioClips:[{track:1,assetId:'backing',time:0,offset:0,duration:clipFrames/48000}],
+  end:clipFrames/48000,
+ });
+ // Track 0 ignores its scheduled MIDI note (0), track 1 ignores its 0.25 clip and routes live left=0.1 * gain(2) * fx(2) = 0.4 to L & R.
+ const monOut=await inject(Array(64).fill(0.1),Array(64).fill(-0.9));
+ near(monOut.left[32],0.4);near(monOut.right[32],0.4);
+ // Live MIDI on monitored track 0 STILL sounds through track 0's FX (0.25 * 2 = 0.5) on top of track 1 live mic (0.4) => 0.9.
+ await command('midi',{track:0,status:0x90,data1:60,data2:100});
+ const liveMix=await inject(Array(64).fill(0.1),Array(64).fill(-0.9));
+ near(liveMix.left[32],0.9);near(liveMix.right[32],0.9);
+ await command('midi',{track:0,status:0x80,data1:60,data2:0});
+ // Disabling monitor non-destructively restores pre-recorded audio clip (0.25 * fx(2) = 0.5) and MIDI (0.25 * fx(2) = 0.5) => 1.0!
+ await command('setTrackMonitors',{
+  audioCapture:false,
+  tracks:[
+   {track:0,monitor:false,audioInputMode:'stereo',audioInputGain:1,midiDeviceId:'',midiChannel:0,transpose:0},
+   {track:1,monitor:false,audioInputMode:'left',audioInputGain:2,midiDeviceId:'__none__',midiChannel:0,transpose:0},
+  ],
+ });
+ await command('seek',{position:0});
+ const restored=await inject(Array(64).fill(0.1),Array(64).fill(-0.9));
+ near(restored.left[32],1.0);near(restored.right[32],1.0);
  await command('quit');console.log('Native transport, routing, Session tempo ramps, monitoring and failed-swap rollback passed');
 }finally{child.stdin.end();child.kill();}

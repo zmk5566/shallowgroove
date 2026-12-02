@@ -28,6 +28,12 @@ struct Track {
  std::array<float,2> sends{},sendBase{};
  std::vector<AudioRegion> audio;
  Slot slot;size_t noteBudget=6160;bool emptyReturn=false;
+ bool inputMonitor=false;
+ int audioInputMode=0; // 0=stereo, 1=left, 2=right
+ float audioInputGain=1.f;
+ std::string midiDeviceId;
+ int midiChannel=0;
+ int transpose=0;
 };
 struct Timeline {
  Metronome metronome;
@@ -171,7 +177,7 @@ struct Timeline {
  void append(const Event& e,int offset){
   auto& t=target(e.track);
   if(e.parameter){if(!t.overrides.count(e.change.id))t.controls.push_back({offset,e.change.id,e.change.value});}
-  else if(!t.slot.engaged){auto m=e.midi;m.offset=offset;t.notes.push_back(m);}
+  else if(!t.slot.engaged&&!t.inputMonitor){auto m=e.midi;m.offset=offset;t.notes.push_back(m);}
  }
  void stop(){
   metronome.elapsed=metronome.countLength;metronome.age=-1;
@@ -196,7 +202,23 @@ struct Timeline {
   for(auto& channel:sum)std::fill_n(channel.data(),n,0.f);
   for(auto& t:tracks){
    if(offline)t.core->prepareOfflineBlock();
-   if(!t.audio.empty() && playing && !metronome.counting() && !performance && !t.slot.engaged){
+   const bool audioTrack=t.rack.instrument.empty();
+   if(audioTrack && !performance){
+    Stereo input{};
+    if(t.inputMonitor){
+     if(inL&&inR){
+      const float g=t.audioInputGain;
+      for(int i=0;i<n;++i){
+       const float l=t.audioInputMode==2?inR[i]:inL[i];
+       const float r=t.audioInputMode==1?inL[i]:inR[i];
+       input[0][i]=l*g;input[1][i]=r*g;
+      }
+     }
+    }else if(!t.audio.empty() && playing && !metronome.counting() && !t.slot.engaged){
+     for(const auto& clip:t.audio)clip.mix(input[0].data(),input[1].data(),n,frame,rate);
+    }
+    t.core->render(left.data(),right.data(),n,{},t.controls,input[0].data(),input[1].data());
+   }else if(!t.audio.empty() && playing && !metronome.counting() && !performance && !t.slot.engaged){
     Stereo input{};
     for(const auto& clip:t.audio)clip.mix(input[0].data(),input[1].data(),n,frame,rate);
     t.core->render(left.data(),right.data(),n,{},t.controls,input[0].data(),input[1].data());

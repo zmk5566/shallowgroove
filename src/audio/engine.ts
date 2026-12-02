@@ -11,7 +11,8 @@ import {bpmAtTick,retimePosition,MIN_BPM,MAX_BPM} from '../model/tempo';
 import {hardwareKey,type HardwareMapping} from '../model/hardware';
 import {secondsToTick,normalizedValue,physicalValue,type AutomationLane} from '../model/automation';
 import {FaustPolyDspGenerator,type FaustPolyAudioWorkletNode,type FaustDspFactory} from '@grame/faustwasm';
-import type {Project} from '../model/project';
+import type {Project,Track} from '../model/project';
+import {defaultTrackInput} from '../model/track-input';
 import {chaseMidi} from './transport';
 import {timeline,tickToSeconds,tempoMap,tempoTicks,isTempoTarget} from '../model/project';
 import {EffectsRack,type TrackRack,type EffectKind,type ChannelTarget} from './effects';
@@ -27,9 +28,101 @@ export class AudioEngine {
  effects:EffectsRack|null=null; private master:GainNode|null=null; private tempoCursor=0;
  native:NativePreview|null=null;
  private monitorTrack=-1;
+ private monitoredTracks=new Set<number>();
+ private trackMonitorSpecs:Array<{track:number;monitor:boolean;kind:'audio'|'synth';audioInputMode:'stereo'|'left'|'right';audioInputGain:number;midiDeviceId:string;midiChannel:number;transpose:number}>=[];
+ private trackMonitorKey='';
+ private micStream:MediaStream|null=null;
+ private micSource:MediaStreamAudioSourceNode|null=null;
+ private micNodes:AudioNode[]=[];
+ private micRequest=0;
  setMonitorTrack(track:number){
   if(this.monitorTrack===track)return;
   this.monitorTrack=track;this.native?.send({op:'setMonitor',enabled:track>=0,track:Math.max(0,track)});
+ }
+ isTrackMonitored(track:number){return this.monitoredTracks.has(track);}
+ syncTrackMonitors(tracks:readonly Track[],performanceMode=false,force=false){
+  const nextSet=new Set<number>();
+  const specs=tracks.map((t,track)=>{
+   const mon=!performanceMode&&Boolean(t.monitor);
+   if(mon)nextSet.add(track);
+   const input=defaultTrackInput(t);
+   const audioInputMode=input.kind==='audio'?(input.channelMode??'stereo'):'stereo';
+   const audioInputGain=input.kind==='audio'?(input.inputGain??1):1;
+   const midiDeviceId=input.kind==='osc'?'__none__':(input.kind==='midi'?(input.deviceId??''):'__none__');
+   const midiChannel=input.kind==='midi'?(input.channel??0):0;
+   const transpose=input.kind==='midi'?(input.transpose??0):0;
+   return {track,monitor:mon,kind:(t.kind==='audio'?'audio':'synth') as 'audio'|'synth',audioInputMode,audioInputGain,midiDeviceId,midiChannel,transpose};
+  });
+  const key=JSON.stringify(specs);
+  if(!force&&key===this.trackMonitorKey)return;
+  const previous=this.monitoredTracks;
+  this.trackMonitorKey=key;
+  this.trackMonitorSpecs=specs;
+  this.monitoredTracks=nextSet;
+  if(!this.native&&this.context){
+   for(const s of specs){
+    const entered=s.monitor&&!previous.has(s.track);
+    if(entered&&s.kind==='audio')this.arrangementAudio.stopTrack(s.track);
+    if(entered&&s.kind!=='audio'&&this.voices[s.track]){
+     const v=this.voices[s.track],ch=(this.project?.tracks[s.track]?.midi_channel??1)-1;
+     this.scheduledMidi=this.scheduledMidi.filter(m=>m.track!==s.track);
+     v.node.stop();v.node.allNotesOff(true);
+     v.node.midiMessage([0xB0|ch,64,0]);v.node.midiMessage([0xB0|ch,123,0]);
+     v.node.start();
+    }
+   }
+   void this.syncWebAudioInput();
+  }
+  if(this.native){
+   const audioCapture=specs.some(s=>s.monitor&&s.kind==='audio');
+   const wire=specs.map(({kind:_k,...rest})=>rest);
+   void this.native.setTrackMonitors(wire,audioCapture).catch(error=>{
+    this.lastError=String(error);
+   });
+  }
+ }
+ private releaseWebMic(stopStream=true){
+  for(const node of this.micNodes){try{node.disconnect();}catch{}}
+  this.micNodes=[];
+  if(stopStream){
+   try{this.micSource?.disconnect();}catch{}
+   this.micSource=null;
+   if(this.micStream){for(const tr of this.micStream.getTracks())tr.stop();this.micStream=null;}
+  }
+ }
+ private async syncWebAudioInput(){
+  const token=++this.micRequest;
+  const targets=this.trackMonitorSpecs.filter(s=>s.monitor&&s.kind==='audio');
+  if(!targets.length||this.native||!this.context){this.releaseWebMic(true);return;}
+  try{
+   if(!this.micStream){
+    if(!navigator.mediaDevices?.getUserMedia)throw Error('当前环境不支持麦克风监听 / Microphone input is unavailable.');
+    const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    if(token!==this.micRequest||this.native||!this.context){for(const tr of stream.getTracks())tr.stop();return;}
+    this.micStream=stream;
+    this.micSource=this.context.createMediaStreamSource(stream);
+   }
+   this.releaseWebMic(false);
+   if(this.context.state==='suspended')await this.context.resume();
+   if(token!==this.micRequest||!this.context||!this.micSource)return;
+   if(!this.playing)this.master?.gain.setTargetAtTime(1,this.context.currentTime,.005);
+   const splitter=this.context.createChannelSplitter(2);
+   this.micSource.connect(splitter);
+   this.micNodes.push(splitter);
+   for(const s of targets){
+    const voice=this.voices[s.track];if(!voice)continue;
+    const merger=this.context.createChannelMerger(2);
+    const gain=this.context.createGain();
+    gain.gain.value=s.audioInputGain;
+    if(s.audioInputMode==='left'){splitter.connect(merger,0,0);splitter.connect(merger,0,1);}
+    else if(s.audioInputMode==='right'){splitter.connect(merger,1,0);splitter.connect(merger,1,1);}
+    else {splitter.connect(merger,0,0);splitter.connect(merger,1,1);}
+    merger.connect(gain).connect(voice.rack.input);
+    this.micNodes.push(merger,gain);
+   }
+  }catch(error){
+   if(token===this.micRequest)this.lastError=String(error);
+  }
  }
  get nativeMonitor(){return {enabled:this.monitorTrack>=0,track:Math.max(0,this.monitorTrack)};}
  onNativeOutputPause?:()=>void;
@@ -37,6 +130,7 @@ export class AudioEngine {
  replayNativeControls(){
   this.syncPerformanceClock(true);
   this.native?.send({op:'setMonitor',...this.nativeMonitor});
+  if(this.project)this.syncTrackMonitors(this.project.tracks,this.performanceDsp!==null,true);
   for(const entry of this.hardwareValues.values())this.nativeHardware(entry.mapping,entry.value);
  }
  onNativeDevices?:()=>void;
@@ -53,11 +147,12 @@ export class AudioEngine {
   if(this.playing)throw Error('请先停止播放 / Stop playback before switching audio engines.');
   if(enable===!!this.native)return;
   const token=++this.nativeChange;
-  if(!enable){await this.leaveNative();if(resumeWebOutput)await this.resumeAudio();return;}
+  if(!enable){await this.leaveNative();if(resumeWebOutput)await this.resumeAudio();void this.syncWebAudioInput();return;}
   const bridge=window.sgNativeAudio;
   if(!bridge||!(await bridge.status()).available)throw Error('原生音频不可用 / Native audio is unavailable.');
   nativeGraph(this);
   if(token!==this.nativeChange||this.playing)throw Error('Engine or playback changed');
+  this.releaseWebMic(true);
   this.stop(false);
   const preview=new NativePreview(bridge,this,e=>this.failNative(e),offset=>{this.playing=false;this.stoppedPosition=offset;});
   this.webWasRunning=this.context?.state==='running';
@@ -633,6 +728,7 @@ export class AudioEngine {
   for(const track of this.live.tracks())this.live.queue(track,null,tick);
  }
  private arrangementMessage(track:number,data:number[],when:number){
+  if(this.monitoredTracks.has(track))return;
   if(!this.live.engaged||!this.live.owns(track,this.liveTick(when)))this.sendTimed(track,data,when);
  }
  private scheduleLive(horizon:number,repair?:{from:number;tracks:Set<number>}){
@@ -786,7 +882,7 @@ export class AudioEngine {
  }
  private schedule(){if(!this.context||!this.playing)return;this.scheduleAutomation(true);
   const now=this.context.currentTime;this.scheduledMidi=this.scheduledMidi.filter(m=>m.when>now);
-  const horizon=now+0.25;this.arrangementAudio.schedule(this.context,this.timingProject??this.project!,this.startTime,this.stoppedPosition,this.loop,this.loop?this.loopStart:0,this.loop?this.loopEnd:this.duration,horizon,i=>this.voices[i].rack.input);this.scheduleClicks(now,horizon);this.queuedUntil=horizon;this.scheduleLive(horizon);
+  const horizon=now+0.25;this.arrangementAudio.schedule(this.context,this.timingProject??this.project!,this.startTime,this.stoppedPosition,this.loop,this.loop?this.loopStart:0,this.loop?this.loopEnd:this.duration,horizon,i=>this.voices[i].rack.input,i=>this.monitoredTracks.has(i));this.scheduleClicks(now,horizon);this.queuedUntil=horizon;this.scheduleLive(horizon);
   for(let when=this.context.currentTime;when<=horizon;when+=.025){const elapsed=Math.max(0,when-this.startTime),seconds=this.songTime(elapsed),p=this.timingProject??this.project!;this.effects?.tempo(bpmAtTick(p,secondsToTick(p,seconds)),when);}
   while(this.playing){
    if(this.cursor>=this.events.length||(this.loop&&this.events[this.cursor].seconds>=this.loopEnd)){
@@ -827,7 +923,7 @@ export class AudioEngine {
    for(const [address,value] of Object.entries(v.values))v.node.setParamValue(address,value);
    v.node.start();
   }
-  this.effects?.reset();for(const entry of [...this.hardwareValues.values()])if(!isTempoTarget(entry.mapping))this.applyHardware(entry.mapping,entry.value);if(this.master&&this.context){this.master.gain.cancelScheduledValues(this.context.currentTime);this.master.gain.setValueAtTime(0,this.context.currentTime);}
+  this.effects?.reset();for(const entry of [...this.hardwareValues.values()])if(!isTempoTarget(entry.mapping))this.applyHardware(entry.mapping,entry.value);const keepLiveAudio=this.trackMonitorSpecs.some(s=>s.monitor&&s.kind==='audio');if(this.master&&this.context){this.master.gain.cancelScheduledValues(this.context.currentTime);this.master.gain.setValueAtTime(keepLiveAudio?1:0,this.context.currentTime);}
  }
  get position(){
   if(this.native&&this.playing)return this.native.position;
@@ -837,5 +933,5 @@ export class AudioEngine {
  }
  level(index:number){const v=this.voices[index];if(!v)return 0;const data=new Float32Array(256);v.analyser.getFloatTimeDomainData(data);return Math.sqrt(data.reduce((s,x)=>s+x*x,0)/data.length);}
  private releaseVoices(){for(const v of this.voices){v.node.disconnect();v.node.destroy();v.output.disconnect();v.gain.disconnect();v.pan.disconnect();v.analyser.disconnect();}this.voices=[];}
- async dispose(){window.clearInterval(this.dspClock);window.clearTimeout(this.dspFade);await this.leaveNative();for(const key of this.hardwareValues.keys())this.releaseHardware(key);this.stop(true);this.releaseVoices();this.effects?.dispose();this.effects=null;this.master?.disconnect();this.worker?.terminate();this.worker=null;await this.context?.close();this.context=null;}
+ async dispose(){this.releaseWebMic(true);window.clearInterval(this.dspClock);window.clearTimeout(this.dspFade);await this.leaveNative();for(const key of this.hardwareValues.keys())this.releaseHardware(key);this.stop(true);this.releaseVoices();this.effects?.dispose();this.effects=null;this.master?.disconnect();this.worker?.terminate();this.worker=null;await this.context?.close();this.context=null;}
 }

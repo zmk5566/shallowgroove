@@ -7,6 +7,7 @@ import {validateClips} from './clips.ts';
 import {validBpm} from './tempo.ts';
 import {validateMappings} from './hardware.ts';
 import {validateAutomation} from './automation.ts';
+import {validateTrackInput} from './track-input.ts';
 import type {MidiEvent,Project} from './project';
 import type {AudioEngine} from '../audio/engine';
 import type {EffectKind} from '../audio/effects';
@@ -52,7 +53,7 @@ export function validateSession(value:unknown):asserts value is Session{
  const finite=(n:unknown,min:number,max:number)=>typeof n==='number'&&Number.isFinite(n)&&n>=min&&n<=max;
  if(!s||!s.project||!Array.isArray(s.project.tracks)||s.project.tracks.length>64)fail();
  const p=s.project;if(p.timing?.bpm!==undefined)validBpm(p.timing.bpm);validateMappings(p.hardwareMappings);validateAutomation(p.automation,p.timing?.end_tick);if(typeof p.title!=='string'||!p.timing||!finite(p.timing.ppqn,1,32767)||!finite(p.timing.end_tick,0,1e10)||!finite(p.timing.default_tempo_us_per_quarter,1,16777215))fail();
- const ids=new Set();for(const t of p.tracks){if(typeof t.id!=='string'||ids.has(t.id)||typeof t.name!=='string'||!finite(t.midi_channel,1,16)||!Number.isInteger(t.midi_channel)||!finite(t.gain,0,1.5)||!finite(t.pan,-1,1)||typeof t.mute!=='boolean'||typeof t.solo!=='boolean')fail();ids.add(t.id);}
+ const ids=new Set();for(const t of p.tracks){if(typeof t.id!=='string'||ids.has(t.id)||typeof t.name!=='string'||!finite(t.midi_channel,1,16)||!Number.isInteger(t.midi_channel)||!finite(t.gain,0,1.5)||!finite(t.pan,-1,1)||typeof t.mute!=='boolean'||typeof t.solo!=='boolean'||(t.monitor!==undefined&&typeof t.monitor!=='boolean'))fail();validateTrackInput(t.input,t.kind);ids.add(t.id);}
  for(const events of [p.global_events,...p.tracks.map(t=>t.events)]){if(!Array.isArray(events)||events.length>200000)fail();for(const e of events)if(!finite(e.tick,0,p.timing.end_tick)||!finite(e.order,0,1e10)||!Array.isArray(e.data)||!e.data.every(n=>finite(n,0,255))||(e.status!==undefined&&!finite(e.status,128,255)))fail();}
  validateAudioTracks(p);validateClips(p);validateScenes(p);if(p.performance!==undefined)validatePerformance(p.performance);
  if(!Array.isArray(s.voices)||s.voices.length!==p.tracks.length||!Array.isArray(s.chains)||s.chains.length!==p.tracks.length+3||!Array.isArray(s.sends)||s.sends.length!==p.tracks.length||!Array.isArray(s.buses)||s.buses.length!==3)fail();
@@ -71,7 +72,7 @@ export function parseProjectObject(f:ReturnType<typeof JSON.parse>){checkProject
 
 export function describeEdit(before:Session,after:Session){
  const parts:string[]=[];if(!equalSnapshot(before.project.performance,after.project.performance))parts.push('演奏图 / Performance');if(before.project.timing.bpm!==after.project.timing.bpm)parts.push(`BPM: ${before.project.timing.bpm??'MIDI'} → ${after.project.timing.bpm??'MIDI'}`);if(JSON.stringify(before.project.automation)!==JSON.stringify(after.project.automation))parts.push('自动化 / Automation');
- after.project.tracks.forEach((t,i)=>{const old=before.project.tracks[i];if(!old||old.id!==t.id)return;for(const key of ['gain','pan','mute','solo','name'] as const)if(t[key]!==old[key])parts.push(`CH ${i+1} ${key}: ${old[key]} → ${t[key]}`);const a=after.voices[i],b=before.voices[i];if(a.code!==b.code)parts.push(`CH ${i+1} Faust DSP`);for(const [key,n] of Object.entries(a.values))if(n!==b.values[key])parts.push(`CH ${i+1} ${key.split('/').at(-1)} → ${n}`);if(JSON.stringify(after.sends[i])!==JSON.stringify(before.sends[i]))parts.push(`CH ${i+1} Send A ${after.sends[i].delay} / B ${after.sends[i].reverb}`);});
+ after.project.tracks.forEach((t,i)=>{const old=before.project.tracks[i];if(!old||old.id!==t.id)return;for(const key of ['gain','pan','mute','solo','monitor','name'] as const)if(t[key]!==old[key])parts.push(`CH ${i+1} ${key}: ${old[key]} → ${t[key]}`);if(!equalSnapshot(t.input,old.input))parts.push(`CH ${i+1} input`);const a=after.voices[i],b=before.voices[i];if(a.code!==b.code)parts.push(`CH ${i+1} Faust DSP`);for(const [key,n] of Object.entries(a.values))if(n!==b.values[key])parts.push(`CH ${i+1} ${key.split('/').at(-1)} → ${n}`);if(JSON.stringify(after.sends[i])!==JSON.stringify(before.sends[i]))parts.push(`CH ${i+1} Send A ${after.sends[i].delay} / B ${after.sends[i].reverb}`);});
  after.chains.forEach((chain,i)=>{if(JSON.stringify(chain)!==JSON.stringify(before.chains[i]))parts.push(`${i<after.project.tracks.length?'CH '+(i+1):['A','B','Master'][i-after.project.tracks.length]} FX`);});if(JSON.stringify(after.buses)!==JSON.stringify(before.buses))parts.push('Return / Master');return parts.join(' · ')||'工程修改 / Project edit';
 }
 

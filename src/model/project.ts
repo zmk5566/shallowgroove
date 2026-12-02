@@ -3,11 +3,12 @@ import type {Scene} from './scenes';
 import type {Clip,ClipRef} from './clips';
 import type {HardwareMapping} from './hardware';
 import type {AutomationLane} from './automation';
+import type {TrackInput} from './track-input';
 export interface MidiEvent {clipRef?:string;tick:number; order:number; kind:string; status?:number; channel?:number; type?:number; data:number[]}
 export interface TrackAnnotation {instrument:string;basis:string;initial_program:{program_zero_based:number;bank_msb:number;bank_lsb:number}|null;program_history:unknown[];rhythm_map:number;note_count:number;pitch_range:number[]|null;role:string|null;role_source:string|null}
 export interface AudioAsset {name:string; sampleRate:number; channels:number; frames:number; pcm:string}
 export interface AudioClip {id:string; name:string; startTick:number; offset:number; duration:number; assetId:string; muted?:boolean}
-export interface Track {kind?:'audio'|'synth';audioClips?:AudioClip[];clipRefs?:ClipRef[];user_named?:boolean;annotation?:TrackAnnotation;id:string; name:string; midi_channel:number; events:MidiEvent[]; gain:number; pan:number; mute:boolean; solo:boolean}
+export interface Track {kind?:'audio'|'synth';audioClips?:AudioClip[];clipRefs?:ClipRef[];user_named?:boolean;annotation?:TrackAnnotation;id:string; name:string; midi_channel:number; events:MidiEvent[]; gain:number; pan:number; mute:boolean; solo:boolean; monitor?:boolean; input?:TrackInput}
 export interface Project {audioAssets?:Record<string,AudioAsset>;performance?:PerformanceGraph;scenes?:Scene[];clips?:Clip[];hardwareMappings?:HardwareMapping[];automation?:AutomationLane[];title:string; schema:string; timing:{bpm?:number;ppqn:number; end_tick:number; default_tempo_us_per_quarter:number}; global_events:MidiEvent[]; tracks:Track[]}
 export interface Note {tick:number; end:number; pitch:number; velocity:number}
 export const isTempoTarget=(target:{trackId:string;device:string;address:string})=>target.trackId==='master'&&target.device==='mixer'&&target.address==='bpm';
