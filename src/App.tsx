@@ -320,9 +320,20 @@ export default function App(){
   const loader=demos[`../demo-projects/${id}.json`];if(!loader)throw Error('Unknown example');
   const rackLoader=demoRacks[`../demo-projects/racks/${id}.json`];
   const loadDescription=descriptorFiles[`../track-descriptions/${id}.json`];
+  const loadFresh=async<T,>(path:string,fallback?:()=>Promise<unknown>):Promise<T|null>=>{
+   if(import.meta.env.DEV&&typeof fetch==='function'){
+    try{const res=await fetch(`${path}?t=${Date.now()}`,{cache:'no-store'});if(res.ok)return await res.json() as T;}catch{}
+   }
+   return fallback?(await fallback()) as T:null;
+  };
   const replacement=new AudioEngine();
   try{
-   const [data,description,rack]=await Promise.all([loader(),loadDescription?loadDescription().catch(()=>null):Promise.resolve(null),rackLoader?rackLoader().catch(()=>null):Promise.resolve(null)]);
+   const [data,description,rack]=await Promise.all([
+    loadFresh<Project>(`/demo-projects/${id}.json`,loader),
+    loadDescription?loadFresh<DescriptionFile>(`/track-descriptions/${id}.json`,loadDescription).catch(()=>null):Promise.resolve(null),
+    rackLoader?loadFresh<DemoRack>(`/demo-projects/racks/${id}.json`,rackLoader).catch(()=>null):Promise.resolve(null),
+   ]);
+   if(!data)throw Error('Unknown example');
    const preset=periodYear(id)?'period':'basic';
    await replacement.initialize(structuredClone(data as Project),preset,id,false);
    if(rack&&replacement.effects){

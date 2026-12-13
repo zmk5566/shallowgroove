@@ -1261,6 +1261,97 @@
         }
       ],
       "source_sha256": "de8acfcf1799743046a7ce31630fa62541434e2af11c75709b02846bea36fa84"
+    },
+    {
+      "id": "ap-live-bass",
+      "track_id": "ap-live-bass",
+      "midi_channel": 16,
+      "file": "ap-live-bass.dsp",
+      "name": {
+        "zh-CN": "电子葫芦丝纯净深沉贝斯",
+        "en": "CyHulu Pure Deep Bass"
+      },
+      "description": {
+        "zh-CN": "专为电子段落实时监听设计的纯净深沉低音贝斯（CyHulu 向下移调 -3 八度 + 高音区自动叠一层纯正弦低八度），气息柔和驱动低通暖度，无刺耳高频。",
+        "en": "Pure, chest-deep live bass (-3 octaves from CyHulu + automatic pure sine sub-octave layer for upper notes), softly shaped by live breath."
+      },
+      "status": "prototype",
+      "source_refs": [
+        "antiphony-v9-drukqs"
+      ],
+      "mix_gain": 1.25,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "breath",
+          "faust_label": "Breath",
+          "name": {
+            "zh-CN": "气息动态",
+            "en": "Breath"
+          },
+          "description": {
+            "zh-CN": "由 CyHulu 实时气息自动驱动的力度与温暖度",
+            "en": "Live CyHulu breath dynamics and warmth"
+          },
+          "default": 0.7,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "tone",
+          "faust_label": "Tone",
+          "name": {
+            "zh-CN": "纯净度 / 暖色",
+            "en": "Tone"
+          },
+          "description": {
+            "zh-CN": "0 为极致纯正弦低音，调高增加一点圆润三角波拨弦感",
+            "en": "0 = ultra-pure sine sub, higher adds warm triangle roundness"
+          },
+          "default": 0.3,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "suboct",
+          "faust_label": "SubOct",
+          "name": {
+            "zh-CN": "低八度叠加",
+            "en": "SubOct"
+          },
+          "description": {
+            "zh-CN": "高音区自动补入一层纯净低八度正弦波（自动避开 33Hz 以下浑浊）",
+            "en": "Clean -1 octave pure sine pitch-shift layer for upper register"
+          },
+          "default": 0.72,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "warmth",
+          "faust_label": "Warmth",
+          "name": {
+            "zh-CN": "模拟暖度",
+            "en": "Warmth"
+          },
+          "description": {
+            "zh-CN": "轻微模拟饱和让纯低音在各种音响上都清晰有弹性",
+            "en": "Subtle analog warmth for clear low-end translation"
+          },
+          "default": 0.18,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "7d2994f736dedac9544acf8d7b717cbfde7713cfd18b50234b648022340a0c26"
     }
   ]
 }

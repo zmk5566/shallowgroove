@@ -19,7 +19,7 @@ export function periodYear(projectId:string){return banks[projectId as keyof typ
 export function assignedPatch(projectId:string,trackId:string,soundSet:SoundSet){
  const entry=banks[projectId as keyof typeof banks];
  const patch=soundSet==='period'?entry?.bank.patches.find(p=>p.track_id===trackId):undefined;
- return {sources:patch?entry!.bank.sources.filter(s=>patch.source_refs.includes(s.id)):[],code:patch?sources[`../../patches/${entry!.directory}/${patch.file}`]:basic,patch};
+ return {directory:entry?.directory,sources:patch?entry!.bank.sources.filter(s=>patch.source_refs.includes(s.id)):[],code:(patch?sources[`../../patches/${entry!.directory}/${patch.file}`]:undefined)??basic,patch};
 }
 
 export function factoryInstruments(zh:boolean){

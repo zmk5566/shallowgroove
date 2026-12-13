@@ -497,7 +497,11 @@ export class AudioEngine {
   this.effects.onMix=(channel,address)=>{const id=typeof channel==='number'?this.project?.tracks[channel]?.id:channel;if(id)this.overrideAutomation(id,'mixer',address);};this.effects.onParameter=(device,address)=>{for(const l of this.project?.automation??[])if(l.device===device.id&&l.address===address)this.overrideAutomation(l.trackId,l.device,address);};this.project=project;this.timingProject=this.effectiveTiming(project);this.duration=arrangementDuration(this.timingProject);this.events=timeline(this.timingProject);this.stoppedPosition=Math.min(position,this.duration);
   this.soundSet=soundSet;
   try {await this.effects.initialize();for(const track of project.tracks){
-   const {code,patch}=assignedPatch(projectId,track.id,soundSet);
+   const {directory,code:bundledCode,patch}=assignedPatch(projectId,track.id,soundSet);
+   let code=bundledCode;
+   if(import.meta.env?.DEV&&directory&&patch?.file&&typeof fetch==='function'){
+    try{const res=await fetch(`/patches/${directory}/${patch.file}?t=${Date.now()}`,{cache:'no-store'});if(res.ok)code=await res.text();}catch{}
+   }
    let compiled=this.cache.get(code);if(!compiled){compiled=await this.compile(code);this.cache.set(code,compiled);}
    const voice=await this.createVoice(compiled,code,patch?.mix_gain??1,patch?.pan??0);
    // The existing session format stores one voice per track. Audio regions enter the rack directly.
