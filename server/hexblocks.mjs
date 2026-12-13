@@ -50,7 +50,8 @@ export function attachHexblocks(server,env={}){
    if(peer.role==='audio'&&m.type==='claim'){owner=ws;ownership();return;}
    if(peer.role==='connector'){
     const c=connectors.get(peer.id);if(m.type==='transport'){
-     c.transport={connected:m.connected===true,kind:String(m.kind||''),label:String(m.label||'').slice(0,120)};if(!c.transport.connected)c.modules.clear();publish(snapshot());return;
+     const sources=Array.isArray(m.sources)?m.sources.slice(0,32).filter(s=>s&&typeof s==='object').map(s=>({id:String(s.id||'').slice(0,120),kind:String(s.kind||'').slice(0,32),label:String(s.label||'').slice(0,120),address:String(s.address||'').slice(0,120),connected:s.connected===true,moduleCount:Number.isInteger(s.moduleCount)?s.moduleCount:0})):undefined;
+     c.transport={connected:m.connected===true,kind:String(m.kind||''),label:String(m.label||'').slice(0,120),...(sources?{sources}:{})};if(!c.transport.connected)c.modules.clear();publish(snapshot());return;
     }
     if(m.type==='event'){
      const e=m.event;if(!e||typeof e.type!=='string')throw Error('Invalid event');
@@ -65,9 +66,9 @@ export function attachHexblocks(server,env={}){
      }
      if(['hello','module_info'].includes(e.type))mod.name=String(e.id||e.uid).slice(0,120);
      if(e.type==='descriptor'&&e.data&&typeof e.data==='object'&&!Array.isArray(e.data)){
-      const d=e.data;mod.descriptor={...d,name:typeof d.name==='string'?d.name.slice(0,120):undefined,nm:typeof d.nm==='string'?d.nm.slice(0,120):undefined,channels:Array.isArray(d.channels)?d.channels.filter(ch=>ch&&Number.isInteger(ch.id)&&ch.id>=0&&ch.id<=255).slice(0,256).map(ch=>({id:ch.id,label:String(ch.label||ch.id).slice(0,80),min:Number.isFinite(ch.min)?ch.min:undefined,max:Number.isFinite(ch.max)?ch.max:undefined,...(typeof ch.context==='string'?{context:ch.context.slice(0,2000)}:{}),...(Number.isInteger(ch.midiPitch)&&ch.midiPitch>=0&&ch.midiPitch<=127?{midiPitch:ch.midiPitch}:{}),...(ch.derived===true?{derived:true}:{})})):[]};
+      const d=e.data;mod.descriptor={...d,name:typeof d.name==='string'?d.name.slice(0,120):undefined,nm:typeof d.nm==='string'?d.nm.slice(0,120):undefined,channels:Array.isArray(d.channels)?d.channels.filter(ch=>ch&&Number.isInteger(ch.id)&&ch.id>=0&&ch.id<=255).slice(0,256).map(ch=>({id:ch.id,label:String(ch.label||ch.id).slice(0,80),min:Number.isFinite(ch.min)?ch.min:undefined,max:Number.isFinite(ch.max)?ch.max:undefined,...(typeof ch.kind==='string'&&ch.kind.trim()?{kind:ch.kind.trim().slice(0,32)}:{}),...(typeof ch.unit==='string'&&ch.unit.trim()?{unit:ch.unit.trim().slice(0,24)}:{}),...(typeof ch.context==='string'?{context:ch.context.slice(0,2000)}:{}),...(Number.isInteger(ch.midiPitch)&&ch.midiPitch>=0&&ch.midiPitch<=127?{midiPitch:ch.midiPitch}:{}),...(ch.derived===true?{derived:true}:{})})):[]};
      }
-     if(['hello','topology','face_swap'].includes(e.type)){mod.parent=e.parent_uid??e.new_parent_uid??null;mod.face=e.parent_face??e.new_parent_face;mod.hub=e.parent_is_hub??e.new_parent_is_hub;}
+     if(['hello','topology','face_swap'].includes(e.type)){mod.parent=e.parent_uid??e.new_parent_uid??null;mod.face=e.parent_face??e.new_parent_face;mod.hub=e.parent_is_hub??e.new_parent_is_hub;if(e.parent_remote===true)mod.remote=true;}
      publish(snapshot());return;
     }
    }

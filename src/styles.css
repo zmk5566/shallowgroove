@@ -382,6 +382,15 @@ aside.assistant { flex: none; display: flex; border-left: 1px solid var(--line);
 .hardware-sensor text { fill:var(--ink); font-size:11px; text-anchor:middle; }
 .hardware-sensor .sensor-value { fill:var(--signal); font-size:10px; }
 .hardware-sensor.offline { opacity:.45; }
+.hardware-sensor.multi { max-width:118px; flex:1.3 1 92px; }
+.hardware-multi-card { border:1px solid var(--line); background:var(--bg); padding:4px 5px; display:flex; flex-direction:column; gap:2px; font-size:9px; line-height:1.25; }
+.hardware-multi-card strong { font-size:9px; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border-bottom:1px solid var(--line); padding-bottom:2px; }
+.hardware-multi-rows { display:flex; flex-direction:column; gap:1px; }
+.hardware-multi-row { display:flex; justify-content:space-between; gap:4px; font-variant-numeric:tabular-nums; }
+.hardware-multi-row span { color:var(--muted,var(--ink)); opacity:.8; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.hardware-multi-row output { color:var(--signal); }
+.hardware-multi-row output.pressed { font-weight:700; }
+.hardware-multi-card small { font-size:8px; opacity:.65; text-align:right; }
 .hardware-pages { display:flex; align-items:center; justify-content:flex-end; gap:6px; font-size:9px; }
 .hexblocks-content .hardware-settings { padding:2px 0; border:0; color:var(--muted); background:transparent; }
 .hardware-rule-heading { padding-top:4px; gap:3px; }

@@ -1,7 +1,9 @@
 import {useEffect,useEffectEvent,useRef,useState} from 'react';
 import type {MusicCommand} from '../assistant/contracts';
-export interface HardwareModule {uid:string;name?:string;parent?:string|null;face?:number;hub?:boolean;descriptor?:{name?:string;nm?:string;channels?:{id:number;label:string;min?:number;max?:number;context?:string;midiPitch?:number;derived?:boolean}[];[key:string]:unknown};channels:Record<string,{value:number;at:number}>}
-export interface Connector {id:string;label:string;connected:boolean;transport:{connected:boolean;kind?:string;label?:string};modules:HardwareModule[]}
+export interface HardwareChannelDescriptor {id:number;label:string;min?:number;max?:number;kind?:string;unit?:string;context?:string;midiPitch?:number;derived?:boolean}
+export interface HardwareSourceInfo {id:string;kind:string;label:string;address?:string;connected:boolean;moduleCount:number}
+export interface HardwareModule {uid:string;name?:string;parent?:string|null;face?:number;hub?:boolean;remote?:boolean;descriptor?:{name?:string;nm?:string;channels?:HardwareChannelDescriptor[];[key:string]:unknown};channels:Record<string,{value:number;at:number}>}
+export interface Connector {id:string;label:string;connected:boolean;transport:{connected:boolean;kind?:string;label?:string;sources?:HardwareSourceInfo[]};modules:HardwareModule[]}
 // isolation-v2 PCB channels ordered clockwise from the top, outer then inner.
 const spiralChannels=[61,63,65,66,68,70,49,51,53,54,56,58,60,62,64,67,69,71,48,50,52,55,57,59];
 export function restoreHex25Pitches(module:HardwareModule){
