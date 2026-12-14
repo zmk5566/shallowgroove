@@ -23,23 +23,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Prepare public HexConnect companion
-        env:
-          TARGET: ${{ matrix.target }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Prepare in-repo HexConnect (macOS)
+        if: matrix.target == 'macOS-arm64'
         run: |
-          archive="$RUNNER_TEMP/companion.zip"
-          curl -fLsS --retry 3 "https://github.com/zmk5566/shallowgroove/releases/download/v0.4.1/ShallowGroove-v0.4.1-$TARGET.zip" -o "$archive"
-          if [[ "$TARGET" == macOS-arm64 ]]; then
-            hash=f73b2e7029cc41eef376fff91970538c5387f782fce6b8472474fa3d411ade50
-            ditto_path="ShallowGroove.app/Contents/Resources/connect-service"
-          else
-            hash=fb7c0fa630ee884e3756605806d48a87c5626779bb1c12073d16017f72f886d0
-            ditto_path="ShallowGroove-win32-x64/resources/connect-service"
-          fi
-          actual=$(openssl dgst -sha256 "$archive" | awk '{print $NF}')
-          test "$actual" = "$hash"
-          unzip -q "$archive" "$ditto_path/*" -d "$RUNNER_TEMP/previous"
-          echo "SG_CONNECT_SERVICE=$RUNNER_TEMP/previous/$ditto_path" >> "$GITHUB_ENV"
+          python3 -m venv hexconnect/.venv
+          hexconnect/.venv/bin/python -m pip install --no-cache-dir --disable-pip-version-check -r hexconnect/requirements.txt pyinstaller
+          (cd hexconnect && .venv/bin/python -m unittest discover -s tests -v)
+          node --test hexconnect/tests/i18n.test.mjs
+      - name: Prepare in-repo HexConnect (Windows)
+        if: matrix.target == 'Windows-x64'
+        run: |
+          python hexconnect/desktop/prepare-windows.py
+          hexconnect/release/python-win/python.exe hexconnect/desktop/launcher.py --hexblocks-source hexconnect/shared/frontend/bridge --smoke
+          hexconnect/release/python-win/python.exe -c "import pathlib, sys, unittest; sys.path.insert(0, str(pathlib.Path('hexconnect').resolve())); sys.exit(not unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.discover('hexconnect/tests')).wasSuccessful())"
+          node --test hexconnect/tests/i18n.test.mjs
       - if: matrix.target == 'Windows-x64'
         uses: actions/download-artifact@v4
         with:
@@ -110,4 +110,4 @@ jobs:
           test "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA"
           files=("packages/ShallowGroove-$tag-macOS-arm64.zip" "packages/ShallowGroove-$tag-Windows-x64.zip" "packages/installer/ShallowGroove-Setup-$version.exe")
           for asset in "${files[@]}"; do test -s "$asset"; done
-          gh release create "$tag" "${files[@]}" --verify-tag --prerelease --latest=false --title "ShallowGroove $tag" --notes "Performance view with live MIDI, OSC and HexBlocks routing, input Learn and tempo control."
+          gh release create "$tag" "${files[@]}" --verify-tag --prerelease --latest=false --title "ShallowGroove $tag" --notes "Self-contained Hexblocks Connect with self-describing channels, multi-BLE connections, unified ingress/egress, and Performance view."

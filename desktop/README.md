@@ -23,11 +23,13 @@ connections to the same Bluetooth hardware.
 
 ## Build
 
-Requires sibling `../hexblocks_connect` and `../Hexblocks` checkouts. The Mac
-build uses `hexblocks_connect/.venv` with PyInstaller and its Python dependencies.
-The Windows build uses the prepared `hexblocks_connect/release/python-win`
-embedded Python runtime (see that project's desktop runtime preparation script).
-Neither target includes Connect's second Electron shell.
+Hexblocks Connect lives in-repo under `hexconnect/` (along with its vendored
+protocol modules under `hexconnect/shared/frontend/`), so no sibling checkouts
+are required. The Mac build uses `hexconnect/.venv` (or `SG_CONNECT_PYTHON`)
+with `hexconnect/requirements.txt` and PyInstaller. On Windows, `package:win`
+automatically prepares `hexconnect/release/python-win` via
+`hexconnect/desktop/prepare-windows.py` if it is not already present (or uses
+`SG_CONNECT_WIN_PYTHON`). Neither target includes Connect's second Electron shell.
 
 Public builds use personal DeepSeek keys. Users can skip setup on the welcome
 screen or open AI settings inside the sound assistant. The main process verifies

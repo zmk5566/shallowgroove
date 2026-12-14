@@ -1,5 +1,5 @@
 import {createServer} from 'vite';import {firefox,expect} from '@playwright/test';import {spawn} from 'node:child_process';import {once} from 'node:events';import {readFile} from 'node:fs/promises';import assert from 'node:assert/strict';
-const root=new URL('../',import.meta.url).pathname,connectRoot=new URL('../../HexblocksConnect/',import.meta.url).pathname;process.env.DEEPSEEK_API_KEY='local-hardware-fixture';
+const root=new URL('../',import.meta.url).pathname,connectRoot=new URL('../hexconnect/',import.meta.url).pathname;process.env.DEEPSEEK_API_KEY='local-hardware-fixture';
 const vite=await createServer({root,server:{host:'127.0.0.1',port:5202,strictPort:true}});await vite.listen();const conf=await (await fetch('http://127.0.0.1:5202/api/hexblocks/config')).json();
 const child=spawn(connectRoot+'.venv/bin/python',[connectRoot+'connect.py','--sim','--port','8767','--server','ws://127.0.0.1:5202/hexblocks/ws','--id','e2e-connect'],{env:{...process.env,SHALLOWGROOVE_HEXBLOCKS_TOKEN:''},stdio:['ignore','pipe','pipe']});let childError='';child.stderr.on('data',s=>childError+=s);const b=await firefox.launch();
 try{

@@ -1,0 +1,82 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Hexblocks Connect</title><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/app.css"><script>try{document.documentElement.dataset.theme=localStorage.getItem('hexblocks-connect.theme')||'light';}catch{document.documentElement.dataset.theme='light';}</script></head><body>
+<header class="app-header"><div class="brand"><span class="brand-hex">⬡</span><strong>Hexblocks</strong><span class="brand-sub">CONNECT</span></div><nav><select id="language" data-i18n-aria="language" aria-label="语言"><option value="zh-CN">简体中文</option><option value="en">English</option></select><button id="connections" data-i18n="connectDevices">连接设备</button><button id="theme" data-i18n-aria="theme" aria-label="切换明暗主题">◐</button></nav></header>
+<div id="error" role="alert"></div>
+<main class="workspace"><aside class="module-rail"><header class="panel-heading"><h2 data-i18n="modules">模块</h2><span id="module-count">0</span></header><div class="hub-row"><span class="hub-square"></span><div><strong>Hub</strong><small id="hardware">未连接硬件</small></div></div><div id="module-list"></div><p class="rail-note" data-i18n="selectHint">选择模块，查看其连接和实时数据。</p></aside>
+<section class="topology-workspace"><header class="panel-heading"><h2 data-i18n="topology">拓扑</h2><span data-i18n="liveConnections">实时连接视图</span></header><div class="topology-canvas"><svg id="topology" role="img" data-i18n-aria="topologyLabel" aria-label="Hexblocks 模块拓扑" viewBox="-340 -260 680 520"></svg><div class="canvas-tools"><button id="zoom-in" data-i18n-aria="zoomIn" aria-label="放大拓扑">＋</button><button id="zoom-out" data-i18n-aria="zoomOut" aria-label="缩小拓扑">−</button><button id="fit-topology" data-i18n="fit">适应视图</button></div><div id="topology-status" class="canvas-caption"></div></div><div id="sim-label" class="simulation-strip" hidden><span data-i18n="simulate">模拟旋钮</span><input id="sim" data-i18n-aria="simulate" aria-label="模拟旋钮" type="range" min="0" max="1" step="0.01" value="0.5"><output id="sim-output">0.5</output></div></section>
+<aside class="sensor-inspector"><header class="panel-heading"><h2 data-i18n="liveData">实时数据</h2><button id="pause-charts">暂停图表</button></header><div class="inspector-selection"><label for="data-module" data-i18n="selectedModule">所选模块</label><select id="data-module" data-i18n-aria="dataModule" aria-label="数据模块"></select><div id="modules"></div></div><div id="charts"></div><footer class="inspector-footer" data-i18n="windowHint">20 秒窗口 · 暂停显示不影响硬件控制</footer></aside></main>
+<footer class="statusbar"><span id="status">正在连接…</span><span class="status-separator"></span><span id="status-mode">BLE</span><div class="status-actions"><button id="show-log" data-i18n="logs">日志</button><span>Hexblocks Connect</span></div></footer>
+<dialog id="connection-dialog" data-i18n-aria="connectDevices" aria-label="连接设备"><header class="dialog-heading"><h2 data-i18n="connectDevices">连接设备</h2><button data-close="connection-dialog" data-i18n-aria="closeConnections" aria-label="关闭连接设置">×</button></header><div class="dialog-content"><p id="connection-error" role="alert"></p>
+<section><h3 data-i18n="hubConnection">设备连接（支持多蓝牙）</h3><p class="muted" data-i18n="scanHint">扫描蓝牙 Hub 或自定义 NUS 蓝牙设备，可同时连接多台。</p>
+<label data-i18n="connectedSources">已连接设备</label>
+<div id="active-sources" class="source-list"></div>
+<label data-i18n="bluetoothHub">蓝牙设备</label><div class="connection-row"><select id="ble" data-i18n-aria="bleDevice" aria-label="BLE device"></select><button id="scan">扫描 BLE</button><button id="connect-ble" data-i18n="connect">连接</button></div>
+<div id="scanned-list" class="source-list"></div>
+<div class="connection-actions"><button id="disconnect" data-i18n="disconnect">断开全部</button><button id="simulate" data-i18n="simulate">模拟旋钮</button></div></section>
+<section><h3 data-i18n="connectApp">连接应用</h3><form id="destination"><label><span data-i18n="serverAddress">WebSocket 地址</span><input id="server" type="text" value="ws://127.0.0.1:5198/hexblocks/ws" required></label><label id="token-label" hidden><span data-i18n="pairingToken">配对 token</span><input id="token" type="password" autocomplete="off"></label><p id="pairing-hint" class="muted" data-i18n="localPairing">本机直接连接，无需配对。</p><button type="submit" data-i18n="connectServer">连接服务器</button></form></section>
+<section><h3 data-i18n="localEndpoints">统一入口 / 出口（本机）</h3>
+<label data-i18n="ingressHint">第三方脚本或自定义设备入口（WebSocket）：</label>
+<div class="connection-row"><input id="ingress-url" type="text" readonly><button type="button" id="copy-ingress" data-i18n="copy">复制</button></div>
+<label data-i18n="eventsHint">HexBlocks / 监控统一事件出口（WebSocket）：</label>
+<div class="connection-row"><input id="events-url" type="text" readonly><button type="button" id="copy-events" data-i18n="copy">复制</button></div></section>
+</div></dialog>
+<dialog id="log-dialog" data-i18n-aria="connectionLog" aria-label="连接日志"><header class="dialog-heading"><h2 data-i18n="connectionLog">连接日志</h2><button data-close="log-dialog" data-i18n-aria="closeLog" aria-label="关闭日志">×</button></header><div id="log"></div></dialog>
+<script type="module">
+import {updateVisuals} from '/visuals.js';
+import {t,initI18n,setLocale} from '/i18n.js';
+const $=id=>document.getElementById(id);let csrf='',initialized=false,lastState=null,offline=false,scanning=false,connecting=false,actionError='',sourcesSig='',scannedSig='';
+function localServer(){try{return ['localhost','127.0.0.1','[::1]','::1'].includes(new URL($('server').value).hostname);}catch{return false;}}
+function pairingUI(){const local=localServer();$('token-label').hidden=local;$('token').required=!local;$('pairing-hint').textContent=local?t('localPairing'):t('remotePairing');}
+$('server').oninput=pairingUI;pairingUI();
+async function action(data){actionError='';renderError();try{const r=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json','X-Connect-Token':csrf},body:JSON.stringify(data)});const b=await r.json();if(!r.ok)throw Error(b.error);return true;}catch(e){actionError=e.message;renderError();return false;}}
+function options(id,rows){const el=$(id),old=el.value,signature=JSON.stringify(rows);if(el.dataset.rows===signature)return;el.dataset.rows=signature;el.replaceChildren(...rows.map(([value,label])=>new Option(label,value)));if(rows.some(r=>r[0]===old))el.value=old;}
+async function connectBle(address,label=''){if(!address||connecting||scanning)return;connecting=true;renderScan();try{await action({action:'connect',kind:'ble',address,label});}finally{connecting=false;renderScan();}}
+function renderSources(s){
+ const sources=s.sources||[],sig=JSON.stringify([sources,t('noActiveSources'),t('disconnectOne')]);
+ if(sig!==sourcesSig){
+  sourcesSig=sig;
+  const host=$('active-sources');
+  if(!sources.length){const p=document.createElement('p');p.className='muted';p.textContent=t('noActiveSources');host.replaceChildren(p);}
+  else host.replaceChildren(...sources.map(src=>{
+   const row=document.createElement('div');row.className='source-item';
+   const badge=document.createElement('span');badge.className='source-badge';badge.textContent=src.kind.toUpperCase();
+   const info=document.createElement('span');info.className='source-label';info.textContent=`${src.label} · ${src.moduleCount}`;
+   const btn=document.createElement('button');btn.type='button';btn.textContent=t('disconnectOne');btn.onclick=()=>action({action:'disconnect',sourceId:src.id});
+   row.append(badge,info,btn);return row;
+  }));
+ }
+ const activeAddrs=new Set(sources.filter(src=>src.kind==='ble'&&src.connected).map(src=>src.address));
+ const sSig=JSON.stringify([s.devices,[...activeAddrs],t('connect'),t('disconnectOne'),t('alreadyConnected')]);
+ if(sSig!==scannedSig){
+  scannedSig=sSig;
+  const list=$('scanned-list');
+  list.replaceChildren(...(s.devices||[]).map(d=>{
+   const row=document.createElement('div');row.className='source-item';
+   const badge=document.createElement('span');badge.className='source-badge';badge.textContent=(d.matched_by==='nus'?'NUS':'HEX');
+   const info=document.createElement('span');info.className='source-label';info.textContent=`${d.name} · ${d.rssi} dBm`;
+   const connected=activeAddrs.has(d.address);
+   const btn=document.createElement('button');btn.type='button';
+   btn.textContent=connected?t('disconnectOne'):t('connect');
+   btn.onclick=()=>connected?action({action:'disconnect',sourceId:`ble:${d.address}`}):connectBle(d.address,d.name);
+   row.append(badge,info,btn);return row;
+  }));
+ }
+}
+async function poll(){try{const r=await fetch('/api/state');if(!r.ok)throw Error('Connect service unavailable');const s=await r.json();csrf=s.csrf;if(!initialized){$('server').value=s.server;pairingUI();initialized=true;}lastState=s;offline=false;renderStatus();const hasSim=(s.sources||[]).some(src=>src.kind==='sim'&&src.connected)||(s.transport.kind==='sim'&&s.transport.connected);$('sim-label').hidden=!hasSim;options('ble',s.devices.map(d=>[d.address,`${d.name} · ${d.rssi} dBm${d.matched_by==='nus'?' [NUS]':''}`]));if(s.ingressUrl)$('ingress-url').value=s.ingressUrl;if(s.eventsUrl)$('events-url').value=s.eventsUrl;renderSources(s);updateVisuals(s);$('log').textContent=s.log.map(e=>`${e.time} ${e.text}`).join('\n');}catch(e){offline=true;renderStatus();}setTimeout(poll,400);}
+$('destination').onsubmit=async e=>{e.preventDefault();if(await action({action:'destination',server:$('server').value,token:localServer()?'':$('token').value}))$('token').value='';};
+$('scan').onclick=async()=>{if(scanning||connecting)return;scanning=true;renderScan();try{await action({action:'scan'});}finally{scanning=false;renderScan();}};
+$('connect-ble').onclick=()=>connectBle($('ble').value);
+$('disconnect').onclick=()=>action({action:'disconnect'});$('simulate').onclick=async()=>{await action({action:'connect',kind:'sim'});};
+for(const [btnId,inputId] of [['copy-ingress','ingress-url'],['copy-events','events-url']]){
+ $(btnId).onclick=async()=>{try{await navigator.clipboard.writeText($(inputId).value);$(btnId).textContent=t('copied');setTimeout(()=>{$(btnId).textContent=t('copy');},1200);}catch{$(inputId).select();}};
+}
+for(const [button,dialog] of [['connections','connection-dialog'],['show-log','log-dialog']])$(button).onclick=()=>$(dialog).showModal();
+for(const button of document.querySelectorAll('[data-close]'))button.onclick=()=>$(button.dataset.close).close();
+$('theme').onclick=()=>{const dark=document.documentElement.dataset.theme!=='dark';document.documentElement.dataset.theme=dark?'dark':'light';try{localStorage.setItem('hexblocks-connect.theme',dark?'dark':'light');}catch{}};
+function renderStatus(){const s=lastState;$('status').textContent=offline?t('offline'):s?(s.networkConnected?t('connected'):t('disconnected')):t('connecting');$('hardware').textContent=s?.transport.connected?`${s.transport.kind} · ${s.transport.label}`:t('noHardware');const count=(s?.sources||[]).filter(x=>x.connected).length;$('status-mode').textContent=count>1?`MULTI (${count})`:(s?.transport.connected?s.transport.kind.toUpperCase():'BLE');}
+function renderScan(){$('scan').disabled=scanning||connecting;$('scan').textContent=t(scanning?'scanning':'scan');$('connect-ble').disabled=connecting||scanning;$('connect-ble').textContent=t(connecting?'hardwareConnecting':'connect');$('connect-ble').setAttribute('aria-busy',String(connecting));for(const id of ['ble','disconnect','simulate'])$(id).disabled=connecting;}
+function renderError(){const message=actionError?t('actionFailed',{detail:actionError}):'';$('error').textContent=message;$('connection-error').textContent=message;}
+document.addEventListener('localechange',()=>{sourcesSig='';scannedSig='';pairingUI();renderStatus();renderScan();renderError();if(lastState)renderSources(lastState);});
+$('language').onchange=e=>setLocale(e.target.value);initI18n();
+let timer;$('sim').oninput=()=>{$('sim-output').textContent=$('sim').value;clearTimeout(timer);timer=setTimeout(()=>action({action:'sim_value',value:Number($('sim').value)}),25);};poll();
+</script>
+</body></html>

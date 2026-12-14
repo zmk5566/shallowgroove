@@ -1,7 +1,7 @@
 import {chromium,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
-const web=new URL('../../hexblocks_connect/web/',import.meta.url);
+const web=new URL('../hexconnect/web/',import.meta.url);
 const browser=await chromium.launch({channel:'chrome',headless:true});
 try{
  const page=await browser.newPage();let pending,requests=0;

@@ -1,7 +1,7 @@
 import {chromium, expect} from '@playwright/test';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-const root=new URL('../../hexblocks_connect/',import.meta.url).pathname;
+const root=new URL('../hexconnect/',import.meta.url).pathname;
 const proc=spawn(root+'.venv/bin/python',[root+'connect.py','--sim','--port','8769'],{stdio:['ignore','ignore','pipe']});
 let browser,serviceReady=false,serviceError='';
 proc.stderr?.on('data',data=>{serviceError+=data;});

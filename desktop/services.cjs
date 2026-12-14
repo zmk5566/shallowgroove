@@ -1,4 +1,5 @@
 const {fork,spawn}=require('node:child_process');
+const {existsSync}=require('node:fs');
 const {join,resolve,delimiter}=require('node:path');
 
 function track(child){
@@ -35,9 +36,14 @@ function startMusic({root,resources,dataDirectory,dev=false}){
  return child;
 }
 function startConnect({resources,devRoot,musicPort,smoke=false}){
- const service=devRoot?resolve(devRoot,'../hexblocks_connect'):join(resources,'connect-service'),windows=process.platform==='win32';
- const executable=devRoot?join(service,'.venv',windows?'Scripts/python.exe':'bin/python'):windows?join(service,'python/python.exe'):join(service,'backend/connect-backend/connect-backend');
- const args=[...(devRoot||windows?[join(service,'desktop/launcher.py')]:[]),'--hexblocks-source',(devRoot?resolve(devRoot,'../hexblocks/frontend/bridge'):join(service,'shared/frontend/bridge')),'--server',`ws://127.0.0.1:${musicPort}/hexblocks/ws`];
+ const windows=process.platform==='win32';
+ const devInRepo=devRoot?join(devRoot,'hexconnect'):null;
+ const service=devRoot?(existsSync(devInRepo)?devInRepo:resolve(devRoot,'../hexblocks_connect')):join(resources,'connect-service');
+ const devPyRel=windows?'Scripts/python.exe':'bin/python';
+ const devExecutable=devRoot?([process.env.SG_CONNECT_PYTHON,join(service,'.venv',devPyRel),resolve(devRoot,'../hexblocks_connect/.venv',devPyRel)].find(p=>p&&existsSync(p))||(windows?'python':'python3')):null;
+ const executable=devRoot?devExecutable:windows?join(service,'python/python.exe'):join(service,'backend/connect-backend/connect-backend');
+ const devBridge=devRoot?([join(service,'shared/frontend/bridge'),resolve(devRoot,'../hexblocks/frontend/bridge'),resolve(devRoot,'../Hexblocks/frontend/bridge')].find(p=>existsSync(p))||join(service,'shared/frontend/bridge')):null;
+ const args=[...(devRoot||windows?[join(service,'desktop/launcher.py')]:[]),'--hexblocks-source',(devRoot?devBridge:join(service,'shared/frontend/bridge')),'--server',`ws://127.0.0.1:${musicPort}/hexblocks/ws`];
  if(smoke)args.push('--sim','--id','hexblocks-integrated-smoke');
  const child=track(spawn(executable,args,{cwd:service,windowsHide:true,env:{...process.env,PYTHONUNBUFFERED:'1',PYTHONUTF8:'1'},stdio:['pipe','pipe','pipe']}));
  child.kind='connect';
