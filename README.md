@@ -42,3 +42,5 @@ View the connections in HexBlocks Connect and map a knob to a synth, effect or m
 The *Daisy Bell* example pays tribute to Max Mathews, who programmed the accompaniment for the 1961 Bell Labs recording. The *Korobeiniki* example draws on Spino2006’s 2018 SID arrangement. [The Bell Labs recording](https://blogs.loc.gov/now-see-hear/2014/05/singing-circuits/)
 
 Thanks to the Faust team at GRAME and the contributors to its WebAssembly tools. [Faust WebAssembly tools](https://github.com/grame-cncm/faustwasm) · [Credits and licenses](NOTICE.md)
+
+Created by [Zhengyang Kenny Ma](https://zmk5566.github.io/) ([@zmk5566](https://github.com/zmk5566)).
