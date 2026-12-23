@@ -33,6 +33,14 @@ struct Midi { int offset; std::uint8_t status, data1, data2;
 struct ParameterChange { int offset; std::uint32_t id; float value; };
 std::uint32_t parameterId(std::string_view device, std::string_view address) noexcept;
 
+enum class DspBackend { Auto, Llvm, Wasm, Interpreter };
+void setDspBackend(DspBackend backend) noexcept;
+DspBackend dspBackend() noexcept;
+std::vector<std::string> availableDspBackends();
+const char* dspBackendName(DspBackend backend) noexcept;
+DspBackend parseDspBackend(std::string_view name);
+void setDspCacheDirectory(std::string directory);
+
 class Core {
 public:
     Core();

@@ -28,9 +28,14 @@
     "headless": "node headless/cli.mjs"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-sdk-client": "0.2.2-rc.1",
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-sdk-client": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-skill": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-tool-skill": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.4",
     "@grame/faustwasm": "^0.20.1",
+    "@hexblocks/dsh-service": "file:../hexblocks/packages/dsh-service",
+    "@hexblocks/dsh-skills": "file:../hexblocks/packages/dsh-skills",
+    "@hexblocks/dsh-tools": "file:../hexblocks/packages/dsh-tools",
     "@modelcontextprotocol/server": "2.3.0",
     "ajv": "^8.20.0",
     "fflate": "0.8.3",
@@ -52,7 +57,7 @@
     "electron": "^45.2.3",
     "electron-builder": "^26.18.0",
     "midi-file": "1.2.4",
-    "node": "^24.22.2",
+    "node": "^24.22.3",
     "pdfjs-dist": "5.4.394",
     "typescript": "^7.0.2",
     "vite": "^8.3.6"

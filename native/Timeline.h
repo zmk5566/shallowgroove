@@ -4,6 +4,7 @@
 #include "SessionSlots.h"
 #include "Metronome.h"
 #include "PerformanceAudio.h"
+#include "TrackPool.h"
 #include <algorithm>
 #include <array>
 #include <deque>
@@ -21,7 +22,7 @@ struct Event{
 };
 struct Track {
  Rack rack;
- std::unique_ptr<Core> core;
+ std::shared_ptr<Core> core;
  std::vector<Midi> live,notes;
  std::vector<ParameterChange> controls;
  std::set<std::uint32_t> overrides;
@@ -34,6 +35,7 @@ struct Track {
  std::string midiDeviceId;
  int midiChannel=0;
  int transpose=0;
+ std::array<float,512> outL{},outR{};
 };
 struct Timeline {
  Metronome metronome;
@@ -197,10 +199,16 @@ struct Timeline {
   static const std::array<uint32_t,2> ids={parameterId("mixer","send.delay"),parameterId("mixer","send.reverb")};
   return ids[b];
  }
+ static TrackPool& sharedTrackPool() {
+  static TrackPool pool;
+  return pool;
+ }
  void mixAudio(float* outL,float* outR,int n,bool offline,PerformanceAudio* audio,const float* inL,const float* inR){
   for(auto& s:sendsBuffer)for(auto& channel:s)std::fill_n(channel.data(),n,0.f);
   for(auto& channel:sum)std::fill_n(channel.data(),n,0.f);
-  for(auto& t:tracks){
+  const bool audioActive=playing && !metronome.counting();
+  auto renderTrack=[&](size_t idx) noexcept {
+   auto& t=tracks[idx];
    if(offline)t.core->prepareOfflineBlock();
    const bool audioTrack=t.rack.instrument.empty();
    if(audioTrack && !performance){
@@ -214,23 +222,26 @@ struct Timeline {
        input[0][i]=l*g;input[1][i]=r*g;
       }
      }
-    }else if(!t.audio.empty() && playing && !metronome.counting() && !t.slot.engaged){
+    }else if(!t.audio.empty() && audioActive && !t.slot.engaged){
      for(const auto& clip:t.audio)clip.mix(input[0].data(),input[1].data(),n,frame,rate);
     }
-    t.core->render(left.data(),right.data(),n,{},t.controls,input[0].data(),input[1].data());
-   }else if(!t.audio.empty() && playing && !metronome.counting() && !performance && !t.slot.engaged){
+    t.core->render(t.outL.data(),t.outR.data(),n,{},t.controls,input[0].data(),input[1].data());
+   }else if(!t.audio.empty() && audioActive && !performance && !t.slot.engaged){
     Stereo input{};
     for(const auto& clip:t.audio)clip.mix(input[0].data(),input[1].data(),n,frame,rate);
-    t.core->render(left.data(),right.data(),n,{},t.controls,input[0].data(),input[1].data());
-   }else t.core->render(left.data(),right.data(),n,t.notes,t.controls);
+    t.core->render(t.outL.data(),t.outR.data(),n,{},t.controls,input[0].data(),input[1].data());
+   }else t.core->render(t.outL.data(),t.outR.data(),n,t.notes,t.controls);
+  };
+  sharedTrackPool().run(tracks.size(),renderTrack);
+  for(auto& t:tracks){
    size_t next=0;
    for(int i=0;i<n;++i){
     while(next<t.controls.size()&&t.controls[next].offset<=i){
      const auto& c=t.controls[next++];
      for(size_t b=0;b<2;++b)if(c.id==sendId(b))t.sends[b]=std::clamp(c.value,0.f,1.f);
     }
-    sum[0][i]+=left[i];sum[1][i]+=right[i];
-    for(size_t b=0;b<2;++b){sendsBuffer[b][0][i]+=left[i]*t.sends[b];sendsBuffer[b][1][i]+=right[i]*t.sends[b];}
+    sum[0][i]+=t.outL[i];sum[1][i]+=t.outR[i];
+    for(size_t b=0;b<2;++b){sendsBuffer[b][0][i]+=t.outL[i]*t.sends[b];sendsBuffer[b][1][i]+=t.outR[i]*t.sends[b];}
    }
   }
   if(audio&&inL&&inR)audio->mix(sum[0].data(),sum[1].data(),left.data(),right.data(),inL,inR,n,offline);

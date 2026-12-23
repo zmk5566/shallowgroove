@@ -162,3 +162,18 @@ test('a graph reload or FFT window change clears the bridge centroid before fres
   assert.equal((await read(false)).centroidHz,undefined);
  }
 });
+
+test('DSP compiler backend preference persists and validates allowed values',t=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'sg-audio-backend-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const make=()=>require('./native-audio.cjs').audioPreferences(dir);
+ assert.equal(make().preferences().dspBackend,undefined);
+ make().savePreferences({dspBackend:'wasm'});
+ assert.equal(make().preferences().dspBackend,'wasm');
+ make().savePreferences({dspBackend:'llvm'});
+ assert.equal(make().preferences().dspBackend,'llvm');
+ make().savePreferences({dspBackend:'auto'});
+ assert.equal(make().preferences().dspBackend,undefined);
+ assert.throws(()=>make().savePreferences({dspBackend:'invalid'}));
+});

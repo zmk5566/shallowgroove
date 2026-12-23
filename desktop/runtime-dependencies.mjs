@@ -1,8 +1,9 @@
 import {readFile,readdir,stat,rm} from 'node:fs/promises';
 import {resolve,dirname,join,sep} from 'node:path';
 
-const SDK_VERSION='0.2.2-rc.1';
+const SDK_VERSION='0.3.0-rc.4';
 const roots=['@grame/faustwasm','@deepseek-ai/dsh-sdk-client','@deepseek-ai/dsh-sdk-minimal','@deepseek-ai/dsh-tools','@deepseek-ai/dsh-web','@deepseek-ai/dsh-web-search-deepseek','@deepseek-ai/dsh-tool-web','ws'];
+const optionalRoots=['@deepseek-ai/dsh-skill','@deepseek-ai/dsh-tool-skill','@hexblocks/dsh-service','@hexblocks/dsh-tools','@hexblocks/dsh-skills'];
 const narrowed=new Set(['@deepseek-ai/dsh','@deepseek-ai/dsh-sdk-app']);
 const packageName=value=>value.startsWith('@')?value.split('/').slice(0,2).join('/'):value.split('/')[0];
 
@@ -57,6 +58,7 @@ export async function runtimeDependencies(app,{dryRun=false}={}){
   }
  }
  for(const name of roots)await visit(name,app);
+ for(const name of optionalRoots)await visit(name,app,true);
  const removed=[];
  async function prune(modules){
   let entries;try{entries=await readdir(modules,{withFileTypes:true});}catch(error){if(error.code==='ENOENT')return;throw error;}

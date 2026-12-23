@@ -12,7 +12,8 @@ import {NativeSession,sessionTiming,type SessionSlot} from './native-session.ts'
 
 
 type NativeMessage = Record<string,unknown>;
-export interface NativePreferences {engine:'web'|'native';midiInputs:string[];output:NativeOutput}
+export type DspBackend = 'auto'|'llvm'|'wasm'|'interpreter';
+export interface NativePreferences {engine:'web'|'native';midiInputs:string[];output:NativeOutput;dspBackend?:DspBackend}
 export interface NativeBridge {
  preferences():Promise<NativePreferences>;
  savePreferences(update:Partial<NativePreferences>):Promise<NativePreferences>;
@@ -26,7 +27,7 @@ export interface NativeBridge {
 export type NativeInput={id:string;name:string;enabled:boolean};
 type Parameter = {device:string;address:string;value:number};
 type SequenceEvent = ({status:number;data1:number;data2:number}|Parameter)&{time:number;track:ChannelTarget};
-export type NativeDetails = {audioDevice?:string;sampleRate?:number;bufferSize?:number;midiInputs:NativeInput[]};
+export type NativeDetails = {audioDevice?:string;sampleRate?:number;bufferSize?:number;dspBackend?:DspBackend;availableDspBackends?:DspBackend[];midiInputs:NativeInput[]};
 const unsupported=(reason:string)=>Error('Native preview · '+reason);
 export const busNames=['delay','reverb','master'] as const;
 export function nativeChannel(engine:AudioEngine,id:string):ChannelTarget {
@@ -214,6 +215,20 @@ export class NativePreview {
   if(typeof message.audioDevice==='string')this.details.audioDevice=message.audioDevice;
   if(typeof message.sampleRate==='number')this.details.sampleRate=message.sampleRate;
   if(typeof message.bufferSize==='number')this.details.bufferSize=message.bufferSize;
+  if(typeof message.dspBackend==='string'&&['auto','llvm','wasm','interpreter'].includes(message.dspBackend))this.details.dspBackend=message.dspBackend as DspBackend;
+  if(Array.isArray(message.availableDspBackends))this.details.availableDspBackends=message.availableDspBackends.filter((b):b is DspBackend=>typeof b==='string'&&['auto','llvm','wasm','interpreter'].includes(b));
+ }
+ async setDspBackend(backend:DspBackend){
+  if(this.closed||this.engine.playing||this.count)throw Error('Stop playback before switching DSP backends.');
+  const res=await this.bridge.request({op:'setDspBackend',backend});
+  this.readDetails(res);
+  await this.bridge.savePreferences({dspBackend:backend});
+  await this.bridge.request({op:'load',...nativeGraph(this.engine)});
+  const status=await this.bridge.request({op:'status'});
+  if(status.audioError)throw Error(String(status.audioError));
+  this.readDetails(status);
+  this.engine.replayNativeControls();
+  this.engine.onNativeDevices?.();
  }
  async load(output?:NativeOutput){
   const prefs=await this.bridge.preferences();this.output=prefs.output??{...systemOutput};

@@ -1,0 +1,483 @@
+{
+  "chains": {
+    "0": [
+      {
+        "kind": "eq",
+        "values": {
+          "Low Cut": 110,
+          "Mid Frequency": 1800,
+          "Mid": 1.4,
+          "High": 0.2
+        },
+        "id": "fx-0-0-eq"
+      },
+      {
+        "kind": "compressor",
+        "values": {
+          "Threshold": -16,
+          "Ratio": 2.4,
+          "Attack": 8,
+          "Release": 90,
+          "Makeup": 1.5
+        },
+        "id": "fx-0-1-compressor"
+      },
+      {
+        "kind": "chorus",
+        "values": {
+          "Rate": 0.55,
+          "Depth": 2.0,
+          "Mix": 0.22
+        },
+        "id": "fx-0-2-chorus"
+      }
+    ],
+    "1": [
+      {
+        "kind": "eq",
+        "values": {
+          "Low Cut": 58,
+          "Mid Frequency": 320,
+          "Mid": 1.4,
+          "High": 0.4
+        },
+        "id": "fx-1-0-eq"
+      },
+      {
+        "id": "cluster-filter",
+        "kind": "filter",
+        "values": {
+          "Cutoff": 2350,
+          "Depth": 0.06,
+          "Rate": 0.28,
+          "Sync": 0
+        }
+      },
+      {
+        "kind": "compressor",
+        "values": {
+          "Threshold": -16,
+          "Ratio": 1.8,
+          "Attack": 18,
+          "Release": 120,
+          "Makeup": 1
+        },
+        "id": "fx-1-2-compressor"
+      },
+      {
+        "kind": "chorus",
+        "values": {
+          "Rate": 0.32,
+          "Depth": 2.8,
+          "Mix": 0.28
+        },
+        "id": "fx-1-3-chorus"
+      }
+    ],
+    "2": [
+      {
+        "kind": "eq",
+        "values": {
+          "Low Cut": 150,
+          "Mid Frequency": 2200,
+          "Mid": -3.2,
+          "High": 0.4
+        },
+        "id": "fx-2-0-eq"
+      },
+      {
+        "kind": "compressor",
+        "values": {
+          "Threshold": -14,
+          "Ratio": 2.2,
+          "Attack": 18,
+          "Release": 130,
+          "Makeup": 0.5
+        },
+        "id": "fx-2-1-compressor"
+      },
+      {
+        "kind": "chorus",
+        "values": {
+          "Rate": 0.32,
+          "Depth": 3.2,
+          "Mix": 0.34
+        },
+        "id": "fx-2-2-chorus"
+      },
+      {
+        "kind": "utility",
+        "values": {
+          "Width": 138,
+          "Gain": 0
+        },
+        "id": "fx-2-3-utility"
+      }
+    ],
+    "3": [
+      {
+        "kind": "eq",
+        "values": {
+          "Low Cut": 80,
+          "Mid Frequency": 2000,
+          "Mid": -2.8,
+          "High": 1.2
+        },
+        "id": "fx-3-0-eq"
+      },
+      {
+        "kind": "saturator",
+        "values": {
+          "Drive": 2.2,
+          "Output": -1.2,
+          "Mix": 0.35
+        },
+        "id": "fx-3-1-saturator"
+      },
+      {
+        "kind": "chorus",
+        "values": {
+          "Rate": 0.28,
+          "Depth": 2.2,
+          "Mix": 0.22
+        },
+        "id": "fx-3-2-chorus"
+      }
+    ],
+    "4": [
+      {
+        "kind": "eq",
+        "values": {
+          "Low Cut": 42,
+          "Mid Frequency": 650,
+          "Mid": 2.4,
+          "High": -2.0
+        },
+        "id": "fx-4-0-eq"
+      },
+      {
+        "kind": "compressor",
+        "values": {
+          "Threshold": -14,
+          "Ratio": 3.0,
+          "Attack": 12,
+          "Release": 85,
+          "Makeup": 2
+        },
+        "id": "fx-4-1-compressor"
+      },
+      {
+        "kind": "saturator",
+        "values": {
+          "Drive": 2.6,
+          "Output": -1.5,
+          "Mix": 0.42
+        },
+        "id": "fx-4-2-saturator"
+      },
+      {
+        "kind": "utility",
+        "values": {
+          "Width": 65,
+          "Gain": 0
+        },
+        "id": "fx-4-3-utility"
+      }
+    ],
+    "5": [
+      {
+        "kind": "eq",
+        "values": {
+          "Low Cut": 65,
+          "Mid Frequency": 2400,
+          "Mid": 2.0,
+          "High": 1.4
+        },
+        "id": "fx-5-0-eq"
+      },
+      {
+        "kind": "compressor",
+        "values": {
+          "Threshold": -12,
+          "Ratio": 2.6,
+          "Attack": 10,
+          "Release": 65,
+          "Makeup": 1
+        },
+        "id": "fx-5-1-compressor"
+      }
+    ],
+    "6": [
+      {
+        "kind": "eq",
+        "values": {
+          "Low Cut": 280,
+          "Mid Frequency": 3200,
+          "Mid": 1.8,
+          "High": 2.0
+        },
+        "id": "fx-6-0-eq"
+      },
+      {
+        "kind": "saturator",
+        "values": {
+          "Drive": 2.4,
+          "Output": -1.2,
+          "Mix": 0.35
+        },
+        "id": "fx-6-1-saturator"
+      }
+    ],
+    "7": [
+      {
+        "kind": "eq",
+        "values": {
+          "Low Cut": 44,
+          "Mid Frequency": 2200,
+          "Mid": 1.8,
+          "High": 1.4
+        },
+        "id": "fx-7-0-eq"
+      },
+      {
+        "id": "jdkit-filter",
+        "kind": "filter",
+        "values": {
+          "Cutoff": 980,
+          "Depth": 0.04,
+          "Rate": 0.3,
+          "Sync": 0
+        }
+      },
+      {
+        "kind": "compressor",
+        "values": {
+          "Threshold": -13,
+          "Ratio": 2.6,
+          "Attack": 12,
+          "Release": 75,
+          "Makeup": 1.5
+        },
+        "id": "fx-7-2-compressor"
+      },
+      {
+        "kind": "saturator",
+        "values": {
+          "Drive": 2.0,
+          "Output": -1.0,
+          "Mix": 0.28
+        },
+        "id": "fx-7-3-saturator"
+      }
+    ],
+    "8": [
+      {
+        "kind": "eq",
+        "values": {
+          "Low Cut": 140,
+          "Mid Frequency": 2100,
+          "Mid": 1.4,
+          "High": 0.8
+        },
+        "id": "fx-8-0-eq"
+      },
+      {
+        "id": "eno-filter",
+        "kind": "filter",
+        "values": {
+          "Cutoff": 7400,
+          "Depth": 0.1,
+          "Rate": 0.28,
+          "Sync": 0
+        }
+      },
+      {
+        "id": "eno-grain",
+        "kind": "granular",
+        "values": {
+          "GrainSize": 90,
+          "Density": 0.72,
+          "Pitch": 12.0,
+          "Feedback": 0.32,
+          "Spread": 0.75,
+          "Mix": 0.3
+        }
+      },
+      {
+        "kind": "compressor",
+        "values": {
+          "Threshold": -15,
+          "Ratio": 2.6,
+          "Attack": 8,
+          "Release": 85,
+          "Makeup": 1.5
+        },
+        "id": "fx-8-3-compressor"
+      }
+    ],
+    "9": [
+      {
+        "kind": "eq",
+        "values": {
+          "Low Cut": 90,
+          "Mid Frequency": 900,
+          "Mid": -1.0,
+          "High": 1.2
+        },
+        "id": "fx-9-0-eq"
+      }
+    ],
+    "10": [
+      {
+        "kind": "eq",
+        "values": {
+          "Low Cut": 180,
+          "Mid Frequency": 1200,
+          "Mid": 1.0,
+          "High": 0.8
+        },
+        "id": "fx-10-0-eq"
+      },
+      {
+        "id": "yao-filter",
+        "kind": "filter",
+        "values": {
+          "Cutoff": 1400,
+          "Depth": 0.18,
+          "Rate": 0.22,
+          "Sync": 0
+        }
+      },
+      {
+        "id": "yao-grain",
+        "kind": "granular",
+        "values": {
+          "GrainSize": 90,
+          "Density": 0.65,
+          "Pitch": 5.0,
+          "Feedback": 0.32,
+          "Spread": 0.68,
+          "Mix": 0.1
+        }
+      },
+      {
+        "kind": "compressor",
+        "values": {
+          "Threshold": -14,
+          "Ratio": 2.5,
+          "Attack": 10,
+          "Release": 90,
+          "Makeup": 1
+        },
+        "id": "fx-10-3-compressor"
+      }
+    ],
+    "delay": [
+      {
+        "id": "ret-delay",
+        "kind": "delay",
+        "values": {
+          "Sync": 1,
+          "Division": 2,
+          "Feedback": 0.44,
+          "High Cut": 2200,
+          "Mix": 1.0
+        }
+      }
+    ],
+    "reverb": [
+      {
+        "id": "ret-reverb",
+        "kind": "reverb",
+        "values": {
+          "Room": 0.86,
+          "Damping": 0.56,
+          "Pre-delay": 28,
+          "Mix": 1.0
+        }
+      }
+    ],
+    "master": [
+      {
+        "kind": "compressor",
+        "values": {
+          "Threshold": -12,
+          "Ratio": 1.7,
+          "Attack": 28,
+          "Release": 100,
+          "Makeup": 0.5
+        },
+        "id": "fx-master-0-compressor"
+      },
+      {
+        "kind": "saturator",
+        "values": {
+          "Drive": 2.0,
+          "Output": -2.4,
+          "Mix": 0.52
+        },
+        "id": "fx-master-1-saturator"
+      }
+    ]
+  },
+  "sends": [
+    {
+      "delay": 0.24,
+      "reverb": 0.34
+    },
+    {
+      "delay": 0.26,
+      "reverb": 0.48
+    },
+    {
+      "delay": 0.18,
+      "reverb": 0.4
+    },
+    {
+      "delay": 0.2,
+      "reverb": 0.52
+    },
+    {
+      "delay": 0.0,
+      "reverb": 0.04
+    },
+    {
+      "delay": 0.12,
+      "reverb": 0.14
+    },
+    {
+      "delay": 0.22,
+      "reverb": 0.26
+    },
+    {
+      "delay": 0.12,
+      "reverb": 0.16
+    },
+    {
+      "delay": 0.26,
+      "reverb": 0.36
+    },
+    {
+      "delay": 0.18,
+      "reverb": 0.42
+    },
+    {
+      "delay": 0.2,
+      "reverb": 0.26
+    }
+  ],
+  "buses": {
+    "delay": {
+      "level": 0.56,
+      "muted": false
+    },
+    "reverb": {
+      "level": 0.68,
+      "muted": false
+    },
+    "master": {
+      "level": 0.72,
+      "muted": false
+    }
+  }
+}

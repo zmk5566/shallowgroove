@@ -1,0 +1,127 @@
+{
+  "project_id": "AdhdRiverTrance",
+  "locale_fallback": "zh-CN",
+  "tracks": [
+    {
+      "track_id": "daisy-tract",
+      "title": {
+        "zh-CN": "Daisy-Chain 歌唱声道主奏",
+        "en": "Daisy-Chain Singing Vocal Lead"
+      },
+      "summary": {
+        "zh-CN": "Daisy-Chain 歌唱声道主奏",
+        "en": "Daisy-Chain Singing Vocal Lead"
+      }
+    },
+    {
+      "track_id": "sniff-keys",
+      "title": {
+        "zh-CN": "温暖氛围 Suitcase Rhodes / Deerhoof 失真",
+        "en": "Warm Vintage Suitcase Rhodes / Deerhoof Fuzz"
+      },
+      "summary": {
+        "zh-CN": "温暖氛围 Suitcase Rhodes / Deerhoof 失真",
+        "en": "Warm Vintage Suitcase Rhodes / Deerhoof Fuzz"
+      }
+    },
+    {
+      "track_id": "touhou-pad",
+      "title": {
+        "zh-CN": "Touhou 情绪爬坡弦乐铜管",
+        "en": "Touhou Emotional Build-Up Pad"
+      },
+      "summary": {
+        "zh-CN": "Touhou 情绪爬坡弦乐铜管",
+        "en": "Touhou Emotional Build-Up Pad"
+      }
+    },
+    {
+      "track_id": "river-keys",
+      "title": {
+        "zh-CN": "By This River 幻听毛毡电钢",
+        "en": "River Phantom Felt Keys"
+      },
+      "summary": {
+        "zh-CN": "By This River 幻听毛毡电钢",
+        "en": "River Phantom Felt Keys"
+      }
+    },
+    {
+      "track_id": "rubber-bass",
+      "title": {
+        "zh-CN": "温润低频 & 跑马滑音贝斯",
+        "en": "Warm Sub & Bionic-Gallop Bass"
+      },
+      "summary": {
+        "zh-CN": "温润低频 & 跑马滑音贝斯",
+        "en": "Warm Sub & Bionic-Gallop Bass"
+      }
+    },
+    {
+      "track_id": "drukqs-kit",
+      "title": {
+        "zh-CN": "电子假肢棘轮 & Drukqs 碎滚通鼓",
+        "en": "Prosthetic Ratchets & Drukqs/Deerhoof Kit"
+      },
+      "summary": {
+        "zh-CN": "电子假肢棘轮 & Drukqs 碎滚通鼓",
+        "en": "Prosthetic Ratchets & Drukqs/Deerhoof Kit"
+      }
+    },
+    {
+      "track_id": "micro-glitch",
+      "title": {
+        "zh-CN": "电子假肢伺服微打击 & 断电木钟",
+        "en": "Electronic Prosthetic Servos & Dying Clock"
+      },
+      "summary": {
+        "zh-CN": "电子假肢伺服微打击 & 断电木钟",
+        "en": "Electronic Prosthetic Servos & Dying Clock"
+      }
+    },
+    {
+      "track_id": "jd-kit-audio",
+      "title": {
+        "zh-CN": "JD Beck 原声鼓组（朦胧脉冲 / 病腿 / 高潮）",
+        "en": "Real Acoustic JD Beck Kit (Chill Pulse & Bionic Limp)"
+      },
+      "summary": {
+        "zh-CN": "JD Beck 原声鼓组（朦胧脉冲 / 病腿 / 高潮）",
+        "en": "Real Acoustic JD Beck Kit (Chill Pulse & Bionic Limp)"
+      }
+    },
+    {
+      "track_id": "eno-vox-audio",
+      "title": {
+        "zh-CN": "Brian Eno 活悬崖 & 频谱形变尾声",
+        "en": "Eno Cliff, Choir & Spectral-Morphed Coda"
+      },
+      "summary": {
+        "zh-CN": "Brian Eno 活悬崖 & 频谱形变尾声",
+        "en": "Eno Cliff, Choir & Spectral-Morphed Coda"
+      }
+    },
+    {
+      "track_id": "river-audio",
+      "title": {
+        "zh-CN": "清晨房间空气 · 静电牵引 · CRT 死机",
+        "en": "Morning Room Air, Electrostatic Catches & CRT Death"
+      },
+      "summary": {
+        "zh-CN": "清晨房间空气 · 静电牵引 · CRT 死机",
+        "en": "Morning Room Air, Electrostatic Catches & CRT Death"
+      }
+    },
+    {
+      "track_id": "yao-audio",
+      "title": {
+        "zh-CN": "姚大钧《震盪的滿足》人声循环（颗粒扫频）",
+        "en": "Yao Dajuin Granular Filter-Swept Chants"
+      },
+      "summary": {
+        "zh-CN": "姚大钧《震盪的滿足》人声循环（颗粒扫频）",
+        "en": "Yao Dajuin Granular Filter-Swept Chants"
+      }
+    }
+  ]
+}

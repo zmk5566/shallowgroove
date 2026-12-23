@@ -25,6 +25,31 @@
       config:
         search: true
         fetch: false
+    - id: skills
+      name: '@deepseek-ai/dsh-skill'
+    - id: tool-skill
+      name: '@deepseek-ai/dsh-tool-skill'
+    - id: hexblocks-service
+      name: '@hexblocks/dsh-service'
+      config:
+        daemonUrl: !!js process.env.HEXBLOCKS_DAEMON_URL || "http://127.0.0.1:8768"
+        daemonToken: !!js process.env.HEXBLOCKS_DAEMON_TOKEN || ""
+        autoSpawn: !!js process.env.HEXBLOCKS_AUTO_SPAWN === "1"
+        sim: !!js process.env.HEXBLOCKS_SIM === "1"
+        simDemo: !!js process.env.HEXBLOCKS_SIM_DEMO === "1"
+        scopes:
+          - read
+          - actuate
+          - program
+    - id: hexblocks-tools
+      name: '@hexblocks/dsh-tools'
+      config:
+        scopes:
+          - read
+          - actuate
+          - program
+    - id: hexblocks-skills
+      name: '@hexblocks/dsh-skills'
     - id: shallowgroove-music-tools
       name: shallowgroove-music-tools
 

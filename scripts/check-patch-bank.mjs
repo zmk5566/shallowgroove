@@ -10,7 +10,7 @@ import {secondsToTick,normalizedValue,physicalValue} from '../src/model/automati
 import {timeline} from '../src/model/project.ts';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const projectId=process.argv[2]??'DaisyBell';
-const bankDirectory={Korobeiniki:'korobeiniki',DaisyBell:'daisy-bell',TraverseTheReality:'traverse-the-reality',AcousmaticMist:'acousmatic-mist',PlazaArchipelagos:'plaza-archipelagos',CyberDataOcean:'cyber-data-ocean'}[projectId];
+const bankDirectory={AdhdRiverTrance:'adhd-river-trance',Korobeiniki:'korobeiniki',DaisyBell:'daisy-bell',TraverseTheReality:'traverse-the-reality',AcousmaticMist:'acousmatic-mist',PlazaArchipelagos:'plaza-archipelagos',CyberDataOcean:'cyber-data-ocean'}[projectId];
 assert.ok(bankDirectory,'Unknown patch bank');
 const directory=path.join(root,'patches',bankDirectory);
 const manifest=JSON.parse(fs.readFileSync(path.join(directory,'manifest.json')));
@@ -50,9 +50,12 @@ for(const patch of manifest.patches){
  if(project.tracks[trackIndex].annotation?.rhythm_map){
   for(const note of [...new Set(te.filter(e=>e.status>>4===9&&e.data[1]>0).map(e=>e.data[0]))].sort((a,b)=>a-b)){
    const drum=await generator.createOfflineProcessor(sr,block,16,factory,mixerModule,null);drum.start();drum.midiMessage([0x90|(patch.midi_channel-1),note,100]);
-   drum.render([],block*2);drum.midiMessage([0x80|(patch.midi_channel-1),note,0]);
-   const audio=drum.render([],Math.ceil(.15*sr/block)*block);let notePeak=0;
-   for(const channel of audio)for(const value of channel){assert.ok(Number.isFinite(value));notePeak=Math.max(notePeak,Math.abs(value));}
+   // Choked percussion may have no release at all. Inspect the attack as
+   // well as the tail and keep the same finite/silence checks for every key.
+   let notePeak=0;
+   const inspect=audio=>{for(const channel of audio)for(const value of channel){assert.ok(Number.isFinite(value));notePeak=Math.max(notePeak,Math.abs(value));}};
+   inspect(drum.render([],block*2));drum.midiMessage([0x80|(patch.midi_channel-1),note,0]);
+   inspect(drum.render([],Math.ceil(.15*sr/block)*block));
    assert.ok(notePeak>.0001,`${patch.id}: unmapped/silent drum note ${note}`);checkedDrumNotes.push(note);drum.destroy();
   }
   processor.allNotesOff(true);

@@ -103,6 +103,11 @@ function setupMenus(){
  tray.setToolTip('ShallowGroove · HexConnect');tray.setContextMenu(Menu.buildFromTemplate(templates.controls));
  if(process.platform==='darwin')app.dock.setMenu(Menu.buildFromTemplate(templates.dock));
 }
+function openExampleArg(args){
+ const id=args.find(arg=>arg.startsWith('--open-example='))?.slice('--open-example='.length);
+ if(!id||!/^[A-Za-z0-9_-]+$/.test(id)||!mainWindow||mainWindow.isDestroyed())return;
+ void mainWindow.webContents.executeJavaScript(`(function retry(n){const b=document.querySelector('[data-example=${JSON.stringify(id)}]:not(:disabled)');if(b)b.click();else if(n>0)setTimeout(()=>retry(n-1),200);})(100)`).catch(()=>{});
+}
 if(process.argv.includes('--sg-fx-service')){
  app.dock?.hide();
  const file=process.argv.find(arg=>arg.startsWith('--sg-fx-request-file='))?.slice('--sg-fx-request-file='.length);
@@ -111,7 +116,7 @@ if(process.argv.includes('--sg-fx-service')){
  },file)).then(()=>app.exit(0),()=>app.exit(1));
 }else if(!app.requestSingleInstanceLock())app.quit();
 else{
- app.on('second-instance',(_event,args)=>{if(!args.includes('--sg-fx-background'))show(mainWindow);});
+ app.on('second-instance',(_event,args)=>{if(!args.includes('--sg-fx-background')){show(mainWindow);openExampleArg(args);}});
  app.on('activate',()=>show(mainWindow));
  // Closing the main window or explicit Quit stops both services; Connect only hides.
  app.on('window-all-closed',()=>{});
@@ -240,6 +245,7 @@ else{
   mainWindow.webContents.on('did-start-navigation',({isSameDocument,isMainFrame})=>{if(isMainFrame&&!isSameDocument){microphone.cancel();setExportAvailable(false);void audioExport.cancel();void nativeAudio.stop();}});
   await mainWindow.loadURL(`http://127.0.0.1:${musicPort}`);
   if(quitting)return;
+  if(!smoke){show(mainWindow);openExampleArg(process.argv);}
   if(!fxBackground)try{await ensureConnect();}catch(error){if(smoke)throw error;}
   if(smoke){
    await require('./smoke.cjs').check({mainWindow,getConnectWindow:()=>connectWindow,openConnect,backend,connector,musicPort,connectPort,version:app.getVersion()});

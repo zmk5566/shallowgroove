@@ -11,7 +11,8 @@ test('welcome exposes all three entry points and labels recovery separately from
   const state:LibraryState={home:true,busy:false,initialized:true,dirty:false,id:null,name:'Untitled',source:'new',recent:[{id:'1',name:'Saved song',location:'browser',updated:1}],draft:{text:'{}',id:null,name:'Unsaved song',source:'example',baseline:'',updated:1},error:'',status:''};
   const noop=()=>{};const html=renderToStaticMarkup(createElement(ProjectWelcome,{state,locale:'en',onLocale:noop,onExample:noop,onNew:noop,onRecent:noop,onFolder:noop,onImport:noop,onRecover:noop,onDiscardDraft:noop,desktop:false,version:'test'}));
   for(const label of ['Continue a project','Open an example','New project','Saved song','Unsaved song','Not a formal save','Recover draft','data-example="TraverseTheReality"','data-example="AcousmaticMist"','data-example="PlazaArchipelagos"','data-example="CyberDataOcean"','data-example="DaisyBell"','data-example="Korobeiniki"','data-example="CyHuluLooper"','CyHulu or keyboard'])assert.ok(html.includes(label),label);
-  assert.equal((html.match(/data-example=/g)??[]).length,7);
+  assert.equal(html.match(/data-example="([^"]+)"/)?.[1],'AdhdRiverTrance');
+  assert.equal((html.match(/data-example=/g)??[]).length,8);
   assert.ok(!html.includes('Open project folder'));
  }finally{await rm(temporary,{recursive:true,force:true});}
 });

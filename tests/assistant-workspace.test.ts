@@ -72,6 +72,6 @@ test('real DSH tool calls send typed graph edits, view navigation and inspection
  const before=process.env.SHALLOWGROOVE_FX;
  try{
   process.env.SHALLOWGROOVE_FX='1';
-  assert.deepEqual(buildMusicTools().map(x=>x.name).sort(),['inspect_selection','load_library_effect','replace_faust_patch','search_effect_library','set_patch_parameter']);
+  assert.deepEqual(buildMusicTools().map(x=>x.name).sort(),['inspect_selection','load_library_effect','lookup_faust_api','replace_faust_patch','search_effect_library','set_patch_parameter']);
  }finally{if(before===undefined)delete process.env.SHALLOWGROOVE_FX;else process.env.SHALLOWGROOVE_FX=before;}
 });

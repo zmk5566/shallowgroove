@@ -12,7 +12,7 @@ async function fixture(t){
  await writeFile(join(app,'server/assistant.mjs'),"const options={profile:'sdk-minimal'};");
  async function pkg(name,extra={},code,base=app){
   const dir=join(base,'node_modules',name);await mkdir(dir,{recursive:true});
-  await writeFile(join(dir,'package.json'),JSON.stringify({name,version:'0.2.2-rc.1',...extra}));
+  await writeFile(join(dir,'package.json'),JSON.stringify({name,version:'0.3.0-rc.4',...extra}));
   if(code){await mkdir(join(dir,'lib'));await writeFile(join(dir,'lib/index.js'),code);}
   return dir;
  }
@@ -50,7 +50,7 @@ test('missing required peers abort pruning before removing anything',async t=>{
 test('an SDK upgrade requires explicit review before pruning',async t=>{
  const {app}=await fixture(t);
  const path=join(app,'node_modules/@deepseek-ai/dsh/package.json');
- const pkg=JSON.parse(await readFile(path,'utf8'));pkg.version='0.3.0';await writeFile(path,JSON.stringify(pkg));
+ const pkg=JSON.parse(await readFile(path,'utf8'));pkg.version='0.4.0';await writeFile(path,JSON.stringify(pkg));
  await assert.rejects(runtimeDependencies(app),/Review narrowed runtime dependencies/);
  await access(join(app,'node_modules/office/package.json'));
 });

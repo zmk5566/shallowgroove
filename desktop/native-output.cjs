@@ -28,7 +28,9 @@ function desktopAudio({binary,directory,onEvent,create=createNativeAudio}) {
   }
   const h=active;
   if(command?.op==='load' && !configured){
-   await send(h,'configureOutput',{output:prefs.preferences().output});
+   const saved=prefs.preferences();
+   if(saved.dspBackend)await send(h,'setDspBackend',{backend:saved.dspBackend});
+   await send(h,'configureOutput',{output:saved.output});
    if(version!==generation||h!==active)throw Error('Audio engine was stopped');
    configured=true;
   }
@@ -56,6 +58,8 @@ function desktopAudio({binary,directory,onEvent,create=createNativeAudio}) {
   disturbed=false;
   let released=false;
   async function install(h,settings){
+   const savedBackend=prefs.preferences().dspBackend;
+   if(savedBackend){await send(h,'setDspBackend',{backend:savedBackend});check();}
    const devices=await send(h,'configureOutput',{output:settings});check();
    await send(h,'load',value.graph);check();
    const present=new Set(devices.midiInputs.map(input=>input.id));

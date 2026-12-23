@@ -3,7 +3,14 @@
 #include "FaustSource.h"
 #include "FaustLibrary.h"
 #include <faust/dsp/interpreter-dsp.h>
+#ifdef SG_HAS_LLVM_JIT
+#include <faust/dsp/llvm-dsp.h>
+#endif
+#ifdef SG_HAS_WASM_JIT
+#include "WasmDsp.h"
+#endif
 #include <faust/gui/APIUI.h>
+#include <faust/gui/meta.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -12,9 +19,11 @@
 #include <thread>
 #include <cstdlib>
 #include <filesystem>
+#include <iomanip>
 #include <limits>
 #include <mutex>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 
 namespace sg {
@@ -31,21 +40,195 @@ std::uint32_t parameterId(std::string_view device, std::string_view address) noe
 }
 
 namespace {
+
+DspBackend initialDspBackend() noexcept {
+    if (const char* env = std::getenv("SG_DSP_BACKEND")) {
+        try { return parseDspBackend(env); } catch (...) {}
+    }
+    return DspBackend::Auto;
+}
+
+std::atomic<int>& activeBackendSlot() noexcept {
+    static std::atomic<int> slot{static_cast<int>(initialDspBackend())};
+    return slot;
+}
+
+struct CacheDirState {
+    std::mutex mutex;
+    std::string dir;
+    CacheDirState() {
+        if (const char* env = std::getenv("SG_DSP_CACHE_DIR")) dir = env;
+    }
+};
+
+CacheDirState& cacheDirState() {
+    static CacheDirState state;
+    return state;
+}
+
+std::string currentCacheDir() {
+    auto& state = cacheDirState();
+    std::lock_guard lock(state.mutex);
+    return state.dir;
+}
+
+// 128-bit FNV-1a content fingerprint (split across two independent bases) for zero-dependency disk cache keys.
+std::string contentHashHex(std::string_view a, std::string_view b) {
+    uint64_t h1 = 14695981039346656037ull, h2 = 0x6a09e667f3bcc908ull;
+    auto feed = [&](std::string_view s) {
+        for (unsigned char c : s) {
+            h1 = (h1 ^ c) * 1099511628211ull;
+            h2 = (h2 ^ (uint64_t(c) + 0x9e3779b97f4a7c15ull + (h2 << 6) + (h2 >> 2)));
+        }
+        h1 = (h1 ^ 0xffu) * 1099511628211ull;
+        h2 ^= 0x517cc1b727220a95ull;
+    };
+    feed(a);
+    feed(b);
+    std::ostringstream oss;
+    oss << std::hex << std::setfill('0') << std::setw(16) << h1 << std::setw(16) << h2;
+    return oss.str();
+}
+
+bool bypassStockDsp() noexcept {
+    const char* env = std::getenv("SG_BYPASS_STOCK_DSP");
+    return env && env[0] == '1';
+}
+
+bool isFaustCompileError(const std::string& msg) {
+    return msg.find("ERROR :") != std::string::npos
+        || msg.find("syntax error") != std::string::npos
+        || msg.find("undefined symbol") != std::string::npos
+        || msg.find("boxType") != std::string::npos
+        || msg.find("Invalid Faust") != std::string::npos
+        || msg.find("not support") != std::string::npos;
+}
+
+} // namespace
+
+void setDspBackend(DspBackend backend) noexcept {
+    activeBackendSlot().store(static_cast<int>(backend), std::memory_order_relaxed);
+}
+
+DspBackend dspBackend() noexcept {
+    return static_cast<DspBackend>(activeBackendSlot().load(std::memory_order_relaxed));
+}
+
+const char* dspBackendName(DspBackend backend) noexcept {
+    switch (backend) {
+        case DspBackend::Auto: return "auto";
+        case DspBackend::Llvm: return "llvm";
+        case DspBackend::Wasm: return "wasm";
+        case DspBackend::Interpreter: return "interpreter";
+    }
+    return "auto";
+}
+
+DspBackend parseDspBackend(std::string_view name) {
+    if (name == "auto") return DspBackend::Auto;
+    if (name == "llvm") return DspBackend::Llvm;
+    if (name == "wasm") return DspBackend::Wasm;
+    if (name == "interpreter") return DspBackend::Interpreter;
+    throw std::runtime_error("Unsupported DSP backend: " + std::string(name));
+}
+
+std::vector<std::string> availableDspBackends() {
+    std::vector<std::string> out{"auto"};
+#ifdef SG_HAS_LLVM_JIT
+    out.push_back("llvm");
+#endif
+#ifdef SG_HAS_WASM_JIT
+    out.push_back("wasm");
+#endif
+    out.push_back("interpreter");
+    return out;
+}
+
+void setDspCacheDirectory(std::string directory) {
+    auto& state = cacheDirState();
+    std::lock_guard lock(state.mutex);
+    state.dir = std::move(directory);
+}
+
+namespace {
 constexpr int polyphony = 16, quantum = 256;
-struct FactoryDeleter { void operator()(interpreter_dsp_factory* f) const { deleteInterpreterDSPFactory(f); } };
+struct InterpreterFactoryDeleter { void operator()(interpreter_dsp_factory* f) const { deleteInterpreterDSPFactory(f); } };
+#ifdef SG_HAS_LLVM_JIT
+struct LlvmFactoryDeleter { void operator()(llvm_dsp_factory* f) const { deleteDSPFactory(f); } };
+#endif
+
 struct Factory {
-    std::unique_ptr<interpreter_dsp_factory, FactoryDeleter> interpreted;
     dsp* (*stock)() = nullptr;
-    explicit operator bool() const { return stock || interpreted; }
+#ifdef SG_HAS_LLVM_JIT
+    std::unique_ptr<llvm_dsp_factory, LlvmFactoryDeleter> llvm;
+#endif
+#ifdef SG_HAS_WASM_JIT
+    WasmFactory wasm;
+#endif
+    std::unique_ptr<interpreter_dsp_factory, InterpreterFactoryDeleter> interpreted;
+    explicit operator bool() const {
+        if (stock || interpreted) return true;
+#ifdef SG_HAS_LLVM_JIT
+        if (llvm) return true;
+#endif
+#ifdef SG_HAS_WASM_JIT
+        if (wasm) return true;
+#endif
+        return false;
+    }
 };
 using Instance = std::unique_ptr<dsp>;
 using Buffer = std::array<std::array<float, quantum>, 2>;
 
+std::mutex& faustCompileMutex() {
+    static std::mutex mutex;
+    return mutex;
+}
+
+#ifdef SG_HAS_LLVM_JIT
+bool tryCompileLlvm(Factory& factory, const std::string& name, const std::string& checked,
+                    const std::string& directory, const std::string& cacheDir,
+                    const std::string& cacheKey, std::string& error) {
+    std::filesystem::path cachePath;
+    if (!cacheDir.empty()) {
+        cachePath = std::filesystem::path(cacheDir) / ("llvm-" + cacheKey + ".mc");
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(cachePath, ec)) {
+            std::string cacheErr;
+            if (auto* cached = readDSPFactoryFromMachineFile(cachePath.string(), "", cacheErr)) {
+                factory.llvm.reset(cached);
+                return true;
+            }
+        }
+    }
+    const char* args[] = {"-I", directory.c_str(), "-ftz", "2"};
+    factory.llvm.reset(createDSPFactoryFromString(name, checked, 4, args, "", error, 2));
+    if (!factory.llvm) return false;
+    if (!cachePath.empty()) {
+        try {
+            std::filesystem::create_directories(cachePath.parent_path());
+            auto tmp = cachePath;
+            tmp += ".tmp";
+            if (writeDSPFactoryToMachineFile(factory.llvm.get(), tmp.string(), "")) {
+                std::error_code ec;
+                std::filesystem::rename(tmp, cachePath, ec);
+                if (ec) std::filesystem::remove(tmp, ec);
+            }
+        } catch (...) {
+            // Disk cache is best-effort.
+        }
+    }
+    return true;
+}
+#endif
+
 Factory compile(const std::string& name, const std::string& source) {
     Factory factory;
 #ifdef SG_STOCK_DSP
-    factory.stock = stockDsp(source);
-    if (factory.stock) return factory;
+    if (!bypassStockDsp()) {
+        factory.stock = stockDsp(source);
+        if (factory.stock) return factory;
+    }
 #endif
     static const bool multithreaded = startMTDSPFactories();
     if (!multithreaded) throw std::runtime_error("Faust factory synchronization unavailable");
@@ -60,20 +243,84 @@ Factory compile(const std::string& name, const std::string& source) {
     auto stdlib = (std::filesystem::path(directory) / "stdfaust.lib").generic_string();
     if (!std::filesystem::path(stdlib).is_absolute())
         throw std::runtime_error("Configure the installed Faust library directory");
-    const auto checked = checkedFaustSource(source,stdlib);
+    const auto checked = checkedFaustSource(source, stdlib);
+    const std::string cacheDir = currentCacheDir();
+    const std::string cacheKey = contentHashHex(checked, "v1-ftz2");
+    const DspBackend backend = dspBackend();
+
+    std::lock_guard compileLock(faustCompileMutex());
     std::string error;
-    const char* args[] = {"-I",directory.c_str(),"-ftz","2"};
+
+    // 1. Plan A: LLVM native machine-code JIT (Auto or explicit Llvm).
+#ifdef SG_HAS_LLVM_JIT
+    if (backend == DspBackend::Auto || backend == DspBackend::Llvm) {
+        if (tryCompileLlvm(factory, name, checked, directory, cacheDir, cacheKey, error))
+            return factory;
+        if (isFaustCompileError(error))
+            throw std::runtime_error(error);
+    }
+#endif
+
+    // 2. Plan B: Faust WASM + Wasmtime Cranelift JIT (explicit Wasm, or fallback from Auto).
+#ifdef SG_HAS_WASM_JIT
+    if (backend == DspBackend::Wasm || backend == DspBackend::Auto) {
+        try {
+            factory.wasm = WasmFactory::compile(name, checked, directory, cacheDir, cacheKey);
+            if (factory.wasm) return factory;
+        } catch (const std::exception& e) {
+            error = e.what();
+            if (isFaustCompileError(error)) throw;
+        }
+    }
+#endif
+
+    // 3. Ultimate Fallback / explicit Interpreter backend.
+    error.clear();
+    const char* args[] = {"-I", directory.c_str(), "-ftz", "2"};
     factory.interpreted.reset(createInterpreterDSPFactoryFromString(name, checked, 4, args, error));
     if (!factory) throw std::runtime_error(error.empty() ? "Failed to compile Faust patch" : error);
     return factory;
 }
+
 Instance instantiate(Factory& factory, int rate, int inputs) {
-    Instance result(factory.stock ? factory.stock() : factory.interpreted->createDSPInstance());
-    if (!result || result->getNumInputs()!=inputs || result->getNumOutputs()!=2)
+    Instance result;
+    if (factory.stock) result.reset(factory.stock());
+#ifdef SG_HAS_LLVM_JIT
+    else if (factory.llvm) result.reset(factory.llvm->createDSPInstance());
+#endif
+#ifdef SG_HAS_WASM_JIT
+    else if (factory.wasm) result = factory.wasm.createInstance();
+#endif
+    else result.reset(factory.interpreted->createDSPInstance());
+
+    if (!result || result->getNumInputs() != inputs || result->getNumOutputs() != 2)
         throw std::runtime_error(inputs ? "Effect needs stereo input and output" : "Instrument needs no inputs and two outputs");
     result->init(rate);
     return result;
 }
+
+int declaredVoices(dsp& instance) {
+    struct VoiceMeta : Meta {
+        int voices = polyphony;
+        void declare(const char* key, const char* value) override {
+            if (!key || !value) return;
+            if (std::string_view(key) == "nvoices" || std::string_view(key) == "options") {
+                std::string_view v(value);
+                if (std::string_view(key) == "nvoices") {
+                    try { voices = std::clamp(std::stoi(std::string(v)), 1, polyphony); } catch (...) {}
+                } else {
+                    auto pos = v.find("nvoices:");
+                    if (pos != v.npos) {
+                        try { voices = std::clamp(std::stoi(std::string(v.substr(pos + 8))), 1, polyphony); } catch (...) {}
+                    }
+                }
+            }
+        }
+    } meta;
+    instance.metadata(&meta);
+    return meta.voices;
+}
+
 struct Control {
     Parameter descriptor;
     std::vector<float*> zones;
@@ -83,12 +330,14 @@ struct Control {
     void set(float v) {
         if (std::isfinite(v)) value.store(std::clamp(v,descriptor.min,descriptor.max),std::memory_order_relaxed);
     }
-    void sync() {
+    bool sync() {
         float current=value.load(std::memory_order_relaxed);
         if (current!=applied) {
             for (auto* zone:zones) *zone=current;
             applied=current;
+            return true;
         }
+        return false;
     }
 };
 struct Voice {
@@ -103,25 +352,33 @@ struct Insert {
     Factory factory;
     Instance dsp;
     std::atomic<bool> bypass{false};
+    bool lastBypass=false;
     bool wetOnly=false;
 };
 struct Graph {
     Factory instrument;
     std::array<Voice,polyphony> voices;
+    int voiceLimit=polyphony;
     std::vector<std::unique_ptr<Insert>> effects;
     std::vector<std::unique_ptr<Control>> controls;
     std::array<bool,16> pedal{};
     Buffer bus{},scratch{};
     int rate;
+    int idleFrames=0;
     std::uint64_t age=0;
 
     Graph(const Rack& rack,int sampleRate):rate(sampleRate) {
         if(!rack.instrument.empty())instrument=compile("ShallowSynth",rack.instrument);
         std::set<std::string> devices{"instrument","mixer"};
         if (rack.effects.size()>64) throw std::runtime_error("Too many effects");
-        if(instrument)for (auto& voice:voices) {
-            voice.dsp=instantiate(instrument,rate,0);
-            bind(*voice.dsp,"instrument",rack.values,&voice);
+        if(instrument){
+            voices[0].dsp=instantiate(instrument,rate,0);
+            voiceLimit=declaredVoices(*voices[0].dsp);
+            bind(*voices[0].dsp,"instrument",rack.values,&voices[0]);
+            for (int i=1;i<voiceLimit;++i) {
+                voices[i].dsp=instantiate(instrument,rate,0);
+                bind(*voices[i].dsp,"instrument",rack.values,&voices[i]);
+            }
         }
         for (const auto& spec:rack.effects) {
             if (spec.id.empty() || !devices.insert(spec.id).second) throw std::runtime_error("Duplicate or empty effect id");
@@ -129,7 +386,7 @@ struct Graph {
             effect->id=spec.id; effect->factory=compile("ShallowEffect",spec.code);
             effect->dsp=instantiate(effect->factory,rate,2);
             bind(*effect->dsp,spec.id,spec.values,nullptr);
-            effect->bypass.store(spec.bypass);effect->wetOnly=spec.wetOnly;
+            effect->bypass.store(spec.bypass);effect->lastBypass=spec.bypass;effect->wetOnly=spec.wetOnly;
             effects.push_back(std::move(effect));
         }
         for (auto& control:controls) control->sync();
@@ -172,8 +429,10 @@ struct Graph {
     }
     void noteOn(int channel,int note,int vel,std::uint64_t source) {
         if(!instrument)return;
-        auto voice=std::find_if(voices.begin(),voices.end(),[](const auto& v){return v.note<0;});
-        if(voice==voices.end())voice=std::min_element(voices.begin(),voices.end(),[](const auto& a,const auto& b){
+        idleFrames=0;
+        auto endIt=voices.begin()+voiceLimit;
+        auto voice=std::find_if(voices.begin(),endIt,[](const auto& v){return v.note<0;});
+        if(voice==endIt)voice=std::min_element(voices.begin(),endIt,[](const auto& a,const auto& b){
             if(a.released!=b.released)return a.released;
             return a.age<b.age;
         });
@@ -194,46 +453,82 @@ struct Graph {
         if(type==0x90 && vel>0){noteOn(channel,key,vel,e.source);return;}
         if(type==0x80 || type==0x90){
             Voice* first=nullptr;
-            for(auto& v:voices)if(v.source==e.source && v.note==key && v.channel==channel && !v.released && !v.sustained && (!first || v.age<first->age))first=&v;
+            for(int i=0;i<voiceLimit;++i){
+                auto& v=voices[i];
+                if(v.source==e.source && v.note==key && v.channel==channel && !v.released && !v.sustained && (!first || v.age<first->age))first=&v;
+            }
             if(first){if(e.source?e.sustain:pedal[channel])first->sustained=true;else release(*first);}
         }
         if(type==0xb0 && key==64){
             if(!e.source)pedal[channel]=vel>=64;
-            if(vel<64)for(auto& v:voices)if(v.source==e.source && v.channel==channel && v.sustained)release(v);
+            if(vel<64)for(int i=0;i<voiceLimit;++i){auto& v=voices[i];if(v.source==e.source && v.channel==channel && v.sustained)release(v);}
         }
         if(type==0xb0 && (key==120 || key==123)){
             if(!e.source)pedal[channel]=false;
-            for(auto& v:voices)if(v.source==e.source && v.note>=0 && v.channel==channel){release(v);if(key==120)v.note=-1;}
+            for(int i=0;i<voiceLimit;++i){auto& v=voices[i];if(v.source==e.source && v.note>=0 && v.channel==channel){release(v);if(key==120)v.note=-1;}}
         }
     }
     void reset() {
         pedal.fill(false);
-        if(instrument)for(auto& v:voices){v.note=-1;*v.gate=0;v.dsp->instanceClear();}
+        idleFrames=0;
+        if(instrument)for(int i=0;i<voiceLimit;++i){auto& v=voices[i];v.note=-1;*v.gate=0;v.dsp->instanceClear();}
         for(auto& effect:effects)effect->dsp->instanceClear();
     }
     void compute(float* left,float* right,int count,float gain,float pan,const float* inputL,const float* inputR,Probes* probes) {
-        for(auto& c:controls)c->sync();
+        bool woke=false;
+        for(auto& c:controls)if(c->sync())woke=true;
+        for(auto& effect:effects){
+            const bool b=effect->bypass.load(std::memory_order_relaxed);
+            if(b!=effect->lastBypass){effect->lastBypass=b;woke=true;}
+        }
+        float inputPeak=0.f;
         if(!instrument && inputL && inputR){
-            std::copy_n(inputL,count,bus[0].data());std::copy_n(inputR,count,bus[1].data());
+            for(int i=0;i<count;++i){
+                bus[0][i]=inputL[i];bus[1][i]=inputR[i];
+                inputPeak=std::max({inputPeak,std::abs(inputL[i]),std::abs(inputR[i])});
+            }
         }else for(auto& channel:bus)std::fill_n(channel.data(),count,0.f);
+        if(inputPeak>0.f)woke=true;
+
         float* a[]={bus[0].data(),bus[1].data()};
         float* b[]={scratch[0].data(),scratch[1].data()};
         float** in=a;float** out=b;
         const bool timeInstrument=probes && probes->measuring("instrument");
         const auto started=timeInstrument?Probes::Clock::now():Probes::Clock::time_point{};
-        for(auto& v:voices){
-            if(v.note<0)continue;
-            v.dsp->compute(count,nullptr,out);
-            float peak=0;
-            for(int i=0;i<count;++i){
-                for(int ch=0;ch<2;++ch){
-                    in[ch][i]+=out[ch][i];peak=std::max(peak,std::abs(out[ch][i]));
+        int activeVoices=0;
+        const int quietThresholdFrames=std::max(1,rate/25); // 40ms below -80 dBFS reclaims dead tails cleanly.
+        if(instrument){
+            for(int vi=0;vi<voiceLimit;++vi){
+                auto& v=voices[vi];
+                if(v.note<0)continue;
+                ++activeVoices;
+                v.dsp->compute(count,nullptr,out);
+                float peak=0;
+                for(int i=0;i<count;++i){
+                    for(int ch=0;ch<2;++ch){
+                        in[ch][i]+=out[ch][i];peak=std::max(peak,std::abs(out[ch][i]));
+                    }
+                }
+                if(v.released){
+                    v.quiet=peak<0.0001f?v.quiet+count:0;
+                    if(v.quiet>=quietThresholdFrames)v.note=-1;
                 }
             }
-            if(v.released){v.quiet=peak<0.00001f?v.quiet+count:0;if(v.quiet>rate/10)v.note=-1;}
         }
+        if(activeVoices>0)woke=true;
+        if(woke)idleFrames=0;
+
         if(probes && instrument)probes->observe("instrument",in[0],in[1],count,rate,nullptr,nullptr,
             timeInstrument?std::chrono::duration<double>(Probes::Clock::now()-started).count():0);
+
+        // Silent-track FX auto-sleep: skip FX chain when track & FX tails have stayed below -120 dBFS for >= 0.5s.
+        const int sleepAfterFrames=std::max(1,rate/2);
+        if(!probes && !woke && idleFrames>=sleepAfterFrames){
+            std::fill_n(left,count,0.f);
+            std::fill_n(right,count,0.f);
+            return;
+        }
+
         for(auto& effect:effects){
             const bool timed=probes && probes->measuring(effect->id);
             const auto start=timed?Probes::Clock::now():Probes::Clock::time_point{};
@@ -247,11 +542,15 @@ struct Graph {
         }
         // Same stereo panning law as StereoPannerNode. Center is unity on both sides.
         const float angle=(pan<0?pan+1:pan)*1.57079632679f, c=std::cos(angle),s=std::sin(angle);
+        float outPeak=0.f;
         for(int i=0;i<count;++i){
             const float l=in[0][i],r=in[1][i];
+            outPeak=std::max({outPeak,std::abs(l),std::abs(r)});
             left[i]=gain*(pan<0?l+r*c:l*c);
             right[i]=gain*(pan<0?r*s:r+l*s);
         }
+        if(!woke && outPeak<1e-6f)idleFrames=std::min(sleepAfterFrames,idleFrames+count);
+        else idleFrames=0;
     }
 };
 // Only the callback chooses the rendering bank. A second initialized bank lets
@@ -358,7 +657,8 @@ struct Core::Impl {
             graph.pedal[ch]=pedals[ch];
             for(int key=0;key<128;++key)if(held[ch][key])graph.noteOn(ch,key,held[ch][key],0);
         }
-        if(old)for(const auto& voice:old->voices){
+        if(old)for(int i=0;i<old->voiceLimit;++i){
+            const auto& voice=old->voices[i];
             if(!voice.source||voice.note<0||voice.released)continue;
             graph.noteOn(voice.channel,voice.note,voice.noteVelocity,voice.source);
             if(voice.sustained)graph.midi({0,uint8_t(0x80|voice.channel),uint8_t(voice.note),0,voice.source,true});

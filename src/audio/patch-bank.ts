@@ -4,9 +4,11 @@ import acousmaticMist from '../../patches/acousmatic-mist/manifest.json';
 import plazaArchipelagos from '../../patches/plaza-archipelagos/manifest.json';
 import cyberDataOcean from '../../patches/cyber-data-ocean/manifest.json';
 import traverseTheReality from '../../patches/traverse-the-reality/manifest.json';
+import adhdRiverTrance from '../../patches/adhd-river-trance/manifest.json';
 import basic from './synth.dsp?raw';
 const sources=import.meta.glob('../../patches/*/*.dsp',{query:'?raw',import:'default',eager:true}) as Record<string,string>;
 const banks={
+ AdhdRiverTrance:{directory:'adhd-river-trance',bank:adhdRiverTrance,year:'2026'},
  Korobeiniki:{directory:'korobeiniki',bank:korobeiniki,year:'2018'},
  DaisyBell:{directory:'daisy-bell',bank:daisy,year:'1961'},
  TraverseTheReality:{directory:'traverse-the-reality',bank:traverseTheReality,year:'2026'},

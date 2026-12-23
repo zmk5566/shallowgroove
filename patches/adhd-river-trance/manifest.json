@@ -1,0 +1,803 @@
+{
+  "schema": "shallowgroove-patch-bank-v1",
+  "project_id": "AdhdRiverTrance",
+  "sources": [
+    {
+      "id": "adhd-river-trance-v8",
+      "url": "https://shallowgroove.local/adhd-river-trance-v8",
+      "scope": "v8 1:43 Chill Melancholic Wake-Up Rhodes + Developed 4-Bar 142 BPM Motif + Bionic-Limping Gallop + Tightness-B Fibrillation + CRT Death + Spectral Morphed Coda"
+    }
+  ],
+  "patches": [
+    {
+      "id": "daisy-chain-tract",
+      "track_id": "daisy-tract",
+      "midi_channel": 1,
+      "file": "daisy-chain-tract.dsp",
+      "name": {
+        "zh-CN": "Daisy-Chain 歌唱声道主奏",
+        "en": "Daisy-Chain Singing Vocal Lead"
+      },
+      "description": {
+        "zh-CN": "Daisy-Chain 歌唱声道主奏",
+        "en": "Daisy-Chain Singing Vocal Lead"
+      },
+      "status": "prototype",
+      "source_refs": [
+        "adhd-river-trance-v8"
+      ],
+      "mix_gain": 4.6,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "bite",
+          "faust_label": "Bite",
+          "name": {
+            "zh-CN": "Bite",
+            "en": "Bite"
+          },
+          "description": {
+            "zh-CN": "Bite控制",
+            "en": "Bite"
+          },
+          "default": 0.25,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "chain",
+          "faust_label": "Chain",
+          "name": {
+            "zh-CN": "Chain",
+            "en": "Chain"
+          },
+          "description": {
+            "zh-CN": "Chain控制",
+            "en": "Chain"
+          },
+          "default": 0.32,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "front",
+          "faust_label": "Front",
+          "name": {
+            "zh-CN": "Front",
+            "en": "Front"
+          },
+          "description": {
+            "zh-CN": "Front控制",
+            "en": "Front"
+          },
+          "default": 0.36,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "glottis",
+          "faust_label": "Glottis",
+          "name": {
+            "zh-CN": "Glottis",
+            "en": "Glottis"
+          },
+          "description": {
+            "zh-CN": "Glottis控制",
+            "en": "Glottis"
+          },
+          "default": 0.42,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "jitter",
+          "faust_label": "Jitter",
+          "name": {
+            "zh-CN": "Jitter",
+            "en": "Jitter"
+          },
+          "description": {
+            "zh-CN": "Jitter控制",
+            "en": "Jitter"
+          },
+          "default": 0.12,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "nasal",
+          "faust_label": "Nasal",
+          "name": {
+            "zh-CN": "Nasal",
+            "en": "Nasal"
+          },
+          "description": {
+            "zh-CN": "Nasal控制",
+            "en": "Nasal"
+          },
+          "default": 0.15,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "open",
+          "faust_label": "Open",
+          "name": {
+            "zh-CN": "Open",
+            "en": "Open"
+          },
+          "description": {
+            "zh-CN": "Open控制",
+            "en": "Open"
+          },
+          "default": 0.64,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "stepdepth",
+          "faust_label": "StepDepth",
+          "name": {
+            "zh-CN": "StepDepth",
+            "en": "StepDepth"
+          },
+          "description": {
+            "zh-CN": "StepDepth控制",
+            "en": "StepDepth"
+          },
+          "default": 0,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "steprate",
+          "faust_label": "StepRate",
+          "name": {
+            "zh-CN": "StepRate",
+            "en": "StepRate"
+          },
+          "description": {
+            "zh-CN": "StepRate控制",
+            "en": "StepRate"
+          },
+          "default": 11.33,
+          "min": 0.5,
+          "max": 24,
+          "step": 0.01,
+          "unit": "Hz"
+        },
+        {
+          "id": "tract",
+          "faust_label": "Tract",
+          "name": {
+            "zh-CN": "Tract",
+            "en": "Tract"
+          },
+          "description": {
+            "zh-CN": "Tract控制",
+            "en": "Tract"
+          },
+          "default": 1,
+          "min": 0.65,
+          "max": 1.65,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "tune",
+          "faust_label": "Tune",
+          "name": {
+            "zh-CN": "Tune",
+            "en": "Tune"
+          },
+          "description": {
+            "zh-CN": "Tune控制",
+            "en": "Tune"
+          },
+          "default": 0.247,
+          "min": -1.5,
+          "max": 0.5,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "vib",
+          "faust_label": "Vib",
+          "name": {
+            "zh-CN": "Vib",
+            "en": "Vib"
+          },
+          "description": {
+            "zh-CN": "Vib控制",
+            "en": "Vib"
+          },
+          "default": 0.32,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "de4add2672c21850ddf9b313459742c1ef9c008d43f29e01dbdb71937ddd83b3"
+    },
+    {
+      "id": "sniff-cluster-keys",
+      "track_id": "sniff-keys",
+      "midi_channel": 2,
+      "file": "sniff-cluster-keys.dsp",
+      "name": {
+        "zh-CN": "温暖氛围 Suitcase Rhodes / Deerhoof 失真",
+        "en": "Warm Vintage Suitcase Rhodes / Deerhoof Fuzz"
+      },
+      "description": {
+        "zh-CN": "温暖氛围 Suitcase Rhodes / Deerhoof 失真",
+        "en": "Warm Vintage Suitcase Rhodes / Deerhoof Fuzz"
+      },
+      "status": "prototype",
+      "source_refs": [
+        "adhd-river-trance-v8"
+      ],
+      "mix_gain": 5.2,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "fuzz",
+          "faust_label": "Fuzz",
+          "name": {
+            "zh-CN": "Fuzz",
+            "en": "Fuzz"
+          },
+          "description": {
+            "zh-CN": "Fuzz控制",
+            "en": "Fuzz"
+          },
+          "default": 0.06,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "glass",
+          "faust_label": "Glass",
+          "name": {
+            "zh-CN": "Glass",
+            "en": "Glass"
+          },
+          "description": {
+            "zh-CN": "Glass控制",
+            "en": "Glass"
+          },
+          "default": 0.68,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "snap",
+          "faust_label": "Snap",
+          "name": {
+            "zh-CN": "Snap",
+            "en": "Snap"
+          },
+          "description": {
+            "zh-CN": "Snap控制",
+            "en": "Snap"
+          },
+          "default": 0.24,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "tune",
+          "faust_label": "Tune",
+          "name": {
+            "zh-CN": "Tune",
+            "en": "Tune"
+          },
+          "description": {
+            "zh-CN": "Tune控制",
+            "en": "Tune"
+          },
+          "default": 0.247,
+          "min": -0.5,
+          "max": 0.5,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "6993776843b813852fcb250371ed9de50ea17cc2e03c6993273bba99420f4764"
+    },
+    {
+      "id": "trance-swell-pad",
+      "track_id": "touhou-pad",
+      "midi_channel": 3,
+      "file": "trance-swell-pad.dsp",
+      "name": {
+        "zh-CN": "Touhou 情绪爬坡弦乐铜管",
+        "en": "Touhou Emotional Build-Up Pad"
+      },
+      "description": {
+        "zh-CN": "Touhou 情绪爬坡弦乐铜管",
+        "en": "Touhou Emotional Build-Up Pad"
+      },
+      "status": "prototype",
+      "source_refs": [
+        "adhd-river-trance-v8"
+      ],
+      "mix_gain": 4.4,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "cutoff",
+          "faust_label": "Cutoff",
+          "name": {
+            "zh-CN": "截止频率",
+            "en": "Cutoff"
+          },
+          "description": {
+            "zh-CN": "截止频率控制",
+            "en": "Low-pass cutoff"
+          },
+          "default": 1800,
+          "min": 180,
+          "max": 11500,
+          "step": 1,
+          "unit": "Hz"
+        },
+        {
+          "id": "pump",
+          "faust_label": "Pump",
+          "name": {
+            "zh-CN": "Pump",
+            "en": "Pump"
+          },
+          "description": {
+            "zh-CN": "Pump控制",
+            "en": "Pump"
+          },
+          "default": 0,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "pumprate",
+          "faust_label": "PumpRate",
+          "name": {
+            "zh-CN": "PumpRate",
+            "en": "PumpRate"
+          },
+          "description": {
+            "zh-CN": "PumpRate控制",
+            "en": "PumpRate"
+          },
+          "default": 2.9,
+          "min": 0.5,
+          "max": 12,
+          "step": 0.01,
+          "unit": "Hz"
+        },
+        {
+          "id": "reso",
+          "faust_label": "Reso",
+          "name": {
+            "zh-CN": "Reso",
+            "en": "Reso"
+          },
+          "description": {
+            "zh-CN": "Reso控制",
+            "en": "Reso"
+          },
+          "default": 0.28,
+          "min": 0,
+          "max": 0.85,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "rise",
+          "faust_label": "Rise",
+          "name": {
+            "zh-CN": "Rise",
+            "en": "Rise"
+          },
+          "description": {
+            "zh-CN": "Rise控制",
+            "en": "Rise"
+          },
+          "default": 0,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "swell",
+          "faust_label": "Swell",
+          "name": {
+            "zh-CN": "渐强",
+            "en": "Swell"
+          },
+          "description": {
+            "zh-CN": "渐强控制",
+            "en": "Reed swell time after onset"
+          },
+          "default": 0.55,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "tune",
+          "faust_label": "Tune",
+          "name": {
+            "zh-CN": "Tune",
+            "en": "Tune"
+          },
+          "description": {
+            "zh-CN": "Tune控制",
+            "en": "Tune"
+          },
+          "default": 0.247,
+          "min": -0.5,
+          "max": 0.5,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "5cf38f045302b72ace122563354ef13b8047ccc1db8557ca33b2098d6bf8a456"
+    },
+    {
+      "id": "river-phantom-keys",
+      "track_id": "river-keys",
+      "midi_channel": 4,
+      "file": "river-phantom-keys.dsp",
+      "name": {
+        "zh-CN": "By This River 幻听毛毡电钢",
+        "en": "River Phantom Felt Keys"
+      },
+      "description": {
+        "zh-CN": "By This River 幻听毛毡电钢",
+        "en": "River Phantom Felt Keys"
+      },
+      "status": "prototype",
+      "source_refs": [
+        "adhd-river-trance-v8"
+      ],
+      "mix_gain": 4.8,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "drift",
+          "faust_label": "Drift",
+          "name": {
+            "zh-CN": "Drift",
+            "en": "Drift"
+          },
+          "description": {
+            "zh-CN": "Drift控制",
+            "en": "Drift"
+          },
+          "default": 0.25,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "ghost",
+          "faust_label": "Ghost",
+          "name": {
+            "zh-CN": "Ghost",
+            "en": "Ghost"
+          },
+          "description": {
+            "zh-CN": "Ghost控制",
+            "en": "Ghost"
+          },
+          "default": 0.35,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "release",
+          "faust_label": "Release",
+          "name": {
+            "zh-CN": "释音",
+            "en": "Release"
+          },
+          "description": {
+            "zh-CN": "释音控制",
+            "en": "Amplitude release time"
+          },
+          "default": 2.4,
+          "min": 0.05,
+          "max": 4.5,
+          "step": 0.001,
+          "unit": "s"
+        },
+        {
+          "id": "tine",
+          "faust_label": "Tine",
+          "name": {
+            "zh-CN": "铃音瞬态",
+            "en": "Tine"
+          },
+          "description": {
+            "zh-CN": "铃音瞬态控制",
+            "en": "Electric piano tine bell"
+          },
+          "default": 0.45,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "cc669b172c9fc2faab55d571fb129621f7fe15153f5861ea7a87fc85d6854a83"
+    },
+    {
+      "id": "adhd-rubber-bass",
+      "track_id": "rubber-bass",
+      "midi_channel": 5,
+      "file": "adhd-rubber-bass.dsp",
+      "name": {
+        "zh-CN": "温润低频 & 跑马滑音贝斯",
+        "en": "Warm Sub & Bionic-Gallop Bass"
+      },
+      "description": {
+        "zh-CN": "温润低频 & 跑马滑音贝斯",
+        "en": "Warm Sub & Bionic-Gallop Bass"
+      },
+      "status": "prototype",
+      "source_refs": [
+        "adhd-river-trance-v8"
+      ],
+      "mix_gain": 4.6,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "growl",
+          "faust_label": "Growl",
+          "name": {
+            "zh-CN": "Growl",
+            "en": "Growl"
+          },
+          "description": {
+            "zh-CN": "Growl控制",
+            "en": "Growl"
+          },
+          "default": 0.36,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "punch",
+          "faust_label": "Punch",
+          "name": {
+            "zh-CN": "Punch",
+            "en": "Punch"
+          },
+          "description": {
+            "zh-CN": "Punch控制",
+            "en": "Punch"
+          },
+          "default": 0.72,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "scoop",
+          "faust_label": "Scoop",
+          "name": {
+            "zh-CN": "Scoop",
+            "en": "Scoop"
+          },
+          "description": {
+            "zh-CN": "Scoop控制",
+            "en": "Scoop"
+          },
+          "default": 0.48,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "tune",
+          "faust_label": "Tune",
+          "name": {
+            "zh-CN": "Tune",
+            "en": "Tune"
+          },
+          "description": {
+            "zh-CN": "Tune控制",
+            "en": "Tune"
+          },
+          "default": 0.247,
+          "min": -0.5,
+          "max": 0.5,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "d3ba86d6285060c81c74ca5d6d3b434566bb6328e293f5741371cbdb0cf51169"
+    },
+    {
+      "id": "deerhoof-drukqs-kit",
+      "track_id": "drukqs-kit",
+      "midi_channel": 10,
+      "file": "deerhoof-drukqs-kit.dsp",
+      "name": {
+        "zh-CN": "电子假肢棘轮 & Drukqs 碎滚通鼓",
+        "en": "Prosthetic Ratchets & Drukqs/Deerhoof Kit"
+      },
+      "description": {
+        "zh-CN": "电子假肢棘轮 & Drukqs 碎滚通鼓",
+        "en": "Prosthetic Ratchets & Drukqs/Deerhoof Kit"
+      },
+      "status": "prototype",
+      "source_refs": [
+        "adhd-river-trance-v8"
+      ],
+      "mix_gain": 3.6,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "crack",
+          "faust_label": "Crack",
+          "name": {
+            "zh-CN": "Crack",
+            "en": "Crack"
+          },
+          "description": {
+            "zh-CN": "Crack控制",
+            "en": "Crack"
+          },
+          "default": 0.72,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "crush",
+          "faust_label": "Crush",
+          "name": {
+            "zh-CN": "Crush",
+            "en": "Crush"
+          },
+          "description": {
+            "zh-CN": "Crush控制",
+            "en": "Crush"
+          },
+          "default": 0.22,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "tight",
+          "faust_label": "Tight",
+          "name": {
+            "zh-CN": "Tight",
+            "en": "Tight"
+          },
+          "description": {
+            "zh-CN": "Tight控制",
+            "en": "Tight"
+          },
+          "default": 0.78,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "30b8f1f8dbd39379b38f1aed916b3b6a42844ea3bb5a40adc51bed67d1912799"
+    },
+    {
+      "id": "micro-glitch-perc",
+      "track_id": "micro-glitch",
+      "midi_channel": 6,
+      "file": "micro-glitch-perc.dsp",
+      "name": {
+        "zh-CN": "电子假肢伺服微打击 & 断电木钟",
+        "en": "Electronic Prosthetic Servos & Dying Clock"
+      },
+      "description": {
+        "zh-CN": "电子假肢伺服微打击 & 断电木钟",
+        "en": "Electronic Prosthetic Servos & Dying Clock"
+      },
+      "status": "prototype",
+      "source_refs": [
+        "adhd-river-trance-v8"
+      ],
+      "mix_gain": 4.2,
+      "pan": 0,
+      "parameters": [
+        {
+          "id": "bend",
+          "faust_label": "Bend",
+          "name": {
+            "zh-CN": "Bend",
+            "en": "Bend"
+          },
+          "description": {
+            "zh-CN": "Bend控制",
+            "en": "Bend"
+          },
+          "default": 0.45,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "bite",
+          "faust_label": "Bite",
+          "name": {
+            "zh-CN": "Bite",
+            "en": "Bite"
+          },
+          "description": {
+            "zh-CN": "Bite控制",
+            "en": "Bite"
+          },
+          "default": 0.68,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        },
+        {
+          "id": "spread",
+          "faust_label": "Spread",
+          "name": {
+            "zh-CN": "Spread",
+            "en": "Spread"
+          },
+          "description": {
+            "zh-CN": "Spread控制",
+            "en": "Spread"
+          },
+          "default": 0.85,
+          "min": 0,
+          "max": 1,
+          "step": 0.001,
+          "unit": "linear"
+        }
+      ],
+      "source_sha256": "a4fbcc725f527d2e595870ce1bebe95d26ed802a9ab59a1d3b0a0e18a20984a5"
+    }
+  ]
+}

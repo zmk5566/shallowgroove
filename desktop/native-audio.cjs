@@ -39,7 +39,9 @@ function createNativeAudio({binary, directory, args = [], platform = process.pla
   if (session) return session;
   if (!status().available) throw Error('Native audio engine is unavailable');
   const library = join(dirname(binary), 'faust');
-  const env = existsSync(join(library, 'stdfaust.lib')) ? {...process.env, SG_FAUST_LIBRARY_DIR:library} : process.env;
+  const env = {...process.env};
+  if (existsSync(join(library, 'stdfaust.lib'))) env.SG_FAUST_LIBRARY_DIR = library;
+  if (directory && !env.SG_DSP_CACHE_DIR) env.SG_DSP_CACHE_DIR = join(directory, 'dsp-cache');
   const child = spawn(binary, args, {env, windowsHide:true, stdio: ['pipe', 'pipe', 'pipe']});
   const current = {child, pending: new Map(), stopping: false, closed: false, diagnostics: '', captureRevision:0};
   session = current;
@@ -136,6 +138,7 @@ function validateOutput(value) {
  return {device:value.device,sampleRate:value.sampleRate,bufferSize:value.bufferSize};
 }
 
+const validDspBackends = ['auto', 'llvm', 'wasm', 'interpreter'];
 function audioPreferences(directory, defaultEngine = 'web') {
  const path = require('node:path').join(directory, 'audio-preferences.json');
  const defaults = {engine:defaultEngine, midiInputs:[], output:defaultOutput()};
@@ -143,7 +146,11 @@ function audioPreferences(directory, defaultEngine = 'web') {
   if (!settings || !['native','web'].includes(settings.engine) || !Array.isArray(settings.midiInputs)
       || settings.midiInputs.length > 256 || !settings.midiInputs.every(id => typeof id === 'string' && id.length <= 1024))
    throw Error('Invalid audio engine preferences');
-  return {engine:settings.engine, midiInputs:[...new Set(settings.midiInputs)], output:validateOutput(settings.output ?? defaultOutput())};
+  if (settings.dspBackend !== undefined && !validDspBackends.includes(settings.dspBackend))
+   throw Error('Invalid DSP backend preference');
+  const out = {engine:settings.engine, midiInputs:[...new Set(settings.midiInputs)], output:validateOutput(settings.output ?? defaultOutput())};
+  if (settings.dspBackend && settings.dspBackend !== 'auto') out.dspBackend = settings.dspBackend;
+  return out;
  }
  function preferences() {
   try { return validated(JSON.parse(readFileSync(path, 'utf8'))); }

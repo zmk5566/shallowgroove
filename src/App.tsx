@@ -357,6 +357,7 @@ export default function App(){
     if(spec.buses?.reverb)replacement.effects.setReturn('reverb',spec.buses.reverb.level??1,spec.buses.reverb.muted??false);
     if(spec.buses?.master)replacement.effects.setMaster(spec.buses.master.level??1,spec.buses.master.muted??false);
     replacement.updateMix(replacement.project!);
+    replacement.automationOverrides.clear();
    }
    const usesCyHulu=(replacement.project?.tracks??[]).some(t=>t.input?.kind==='osc'&&(t.input.endpointId??'default')==='cyhulu');
    const listenerIssue=usesCyHulu?await prepareCyHuluListener():'';

@@ -8,8 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {FaustCompiler,LibFaust,instantiateFaustModuleFromFile,FaustMonoDspGenerator} from '@grame/faustwasm/dist/esm/index.js';
-import {timeline,isTempoTarget} from '../src/model/project.ts';
-import {secondsToTick,normalizedValue,physicalValue} from '../src/model/automation.ts';
+import {timeline,isTempoTarget,tickToSeconds} from '../src/model/project.ts';
+import {secondsToTick,physicalValue} from '../src/model/automation.ts';
 import {withAudioExtent} from '../src/model/audio-clips.ts';
 import {audioPlacements,arrangementDuration} from '../src/audio/arrangement-audio.ts';
 import {bpmAtTick} from '../src/model/tempo.ts';
@@ -84,7 +84,8 @@ for(const id of ['delay','reverb','master']){
  const b=rack.buses?.[id];buses[id]={gain:b?.muted?0:(b?.level??1),effects};
 }
 
-// Note events + sampled automation (20 ms), matching nativeSequence().
+// Keep exact breakpoints like nativeSequence(). A fixed 20 ms grid alone
+// skips short fades, and needlessly resends the values of flat sections.
 const end=Math.min(arrangementDuration(project),limitSeconds);
 const events=timeline(project).filter(e=>[8,9,11,14].includes((e.status??0)>>4)&&e.seconds<=end)
  .map(e=>({time:e.seconds,track:e.trackIndex,status:e.status,data1:e.data[0],data2:e.data[1]}));
@@ -94,8 +95,7 @@ for(const lane of project.automation??[]){
  if(lane.mode!=='read'||!lane.points.length||isTempoTarget(lane)||lane.device==='stage')continue;
  const track=trackIndex(lane.trackId);if(track===null)continue;
  lanes++;
- for(let t=0;t<=end;t+=.02){
-  const v=normalizedValue(lane,secondsToTick(project,t));if(v===null)continue;
+ function add(t,v){
   let value=physicalValue(lane,v);
   if(lane.device==='mixer'&&typeof track==='number'){
    const audio=project.tracks[track].kind==='audio';
@@ -103,6 +103,20 @@ for(const lane of project.automation??[]){
    if(lane.address==='pan')value=Math.max(-1,Math.min(1,value+(audio?0:basePans[track])));
   }
   events.push({time:t,track,device:lane.device,address:lane.address,value});
+ }
+ add(0,lane.points[0].value);
+ let from=0;
+ for(const [i,point] of lane.points.entries()){
+  const prev=lane.points[i-1],time=tickToSeconds(project,point.tick);
+  if(prev&&lane.interpolation==='linear'&&prev.value!==point.value){
+   for(let t=from+.02;t<time&&t<=end;t+=.02){
+    const fraction=(secondsToTick(project,t)-prev.tick)/(point.tick-prev.tick);
+    add(t,prev.value+(point.value-prev.value)*fraction);
+   }
+  }
+  if(time>end)break;
+  if(time>0)add(time,point.value);
+  from=time;
  }
 }
 // Channel-tail release so held notes stop at the end.

@@ -4,5 +4,5 @@
   "private": true,
   "type": "module",
   "exports": {".": "./index.mjs", "./package.json": "./package.json"},
-  "peerDependencies": {"@deepseek-ai/dsh-tools": "0.2.2-rc.1", "@deepseek-ai/cordis": "~4.1.0"}
+  "peerDependencies": {"@deepseek-ai/dsh-tools": "0.3.0-rc.4", "@deepseek-ai/cordis": "~4.2.1"}
 }

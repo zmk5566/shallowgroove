@@ -99,7 +99,45 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
  };
  std::array<Monitored,2048> received{};
  size_t receivedCount=0;
+ std::atomic<size_t> pendingMidiCount{0};
  bool lastPlaying=false;
+ struct TransportState {
+  double position=0,sessionPosition=0,sessionTick=0;
+  int countToken=0,countBeat=0;
+  bool playing=false;
+ };
+ std::atomic<uint64_t> transportSeq{0};
+ TransportState transportSnapshot{};
+ std::mutex meterMutex;
+ struct MeterTargets {
+  double rate=48000;
+  std::vector<std::shared_ptr<Core>> tracks;
+  std::array<std::shared_ptr<Core>,3> buses;
+ } meterTargets;
+ void publishTransport() noexcept {
+  const uint64_t s=transportSeq.load(std::memory_order_relaxed);
+  transportSeq.store(s+1,std::memory_order_release);
+  transportSnapshot={timeline.frame/timeline.rate,timeline.sessionFrame/timeline.rate,
+   timeline.clipClock().tick(),timeline.metronome.countToken,timeline.metronome.displayedBeat(),timeline.playing};
+  transportSeq.store(s+2,std::memory_order_release);
+ }
+ TransportState readTransport() const noexcept {
+  for(;;){
+   const uint64_t s1=transportSeq.load(std::memory_order_acquire);
+   if(s1&1u){std::this_thread::yield();continue;}
+   const TransportState copy=transportSnapshot;
+   const uint64_t s2=transportSeq.load(std::memory_order_acquire);
+   if(s1==s2)return copy;
+  }
+ }
+ void publishMeterTargets() {
+  std::lock_guard mguard(meterMutex);
+  meterTargets.rate=timeline.rate;
+  meterTargets.tracks.clear();
+  meterTargets.tracks.reserve(timeline.tracks.size());
+  for(const auto& t:timeline.tracks)meterTargets.tracks.push_back(t.core);
+  for(size_t i=0;i<3;++i)meterTargets.buses[i]=timeline.buses[i].core;
+ }
  std::atomic<bool> lost=false,callbackRunning=false;
  double unhealthySince=0,openedRate=0;
  int openedBuffer=0;
@@ -168,7 +206,11 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
    put(item,"enabled",std::any_of(inputs.begin(),inputs.end(),[&](auto& in){return in->getIdentifier()==d.identifier;}));list.add(item);
   }
   auto* d=manager.getCurrentAudioDevice();put(o,"midiInputs",list);put(o,"audioDevice",d?d->getName():String());
-  put(o,"bufferSize",d?d->getCurrentBufferSizeSamples():(headless?512:0));put(o,"sampleRate",d?d->getCurrentSampleRate():(headless?timeline.rate:0));put(o,"audioError",deviceError);return o;
+  put(o,"bufferSize",d?d->getCurrentBufferSizeSamples():(headless?512:0));put(o,"sampleRate",d?d->getCurrentSampleRate():(headless?timeline.rate:0));put(o,"audioError",deviceError);
+  put(o,"dspBackend",String(dspBackendName(dspBackend())));
+  juce::Array<var> backends;for(const auto& b:availableDspBackends())backends.add(String(b));
+  put(o,"availableDspBackends",backends);
+  return o;
  }
  void timerCallback()override{
   const bool stopped=lost.exchange(false);
@@ -201,11 +243,17 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
     }
    }
   }
-  var position;std::array<Monitored,2048> captured;size_t count;
-  {std::lock_guard guard(lock);
-   if(timeline.playing||lastPlaying){position=object();put(position,"event","position");put(position,"position",timeline.frame/timeline.rate);put(position,"sessionPosition",timeline.sessionFrame/timeline.rate);put(position,"sessionTick",timeline.clipClock().tick());put(position,"playing",timeline.playing);
-    put(position,"countToken",timeline.metronome.countToken);put(position,"countBeat",timeline.metronome.displayedBeat());}
-   lastPlaying=timeline.playing;count=receivedCount;std::copy_n(received.begin(),count,captured.begin());receivedCount=0;
+  var position;std::array<Monitored,2048> captured;size_t count=0;
+  const auto snap=readTransport();
+  if(snap.playing||lastPlaying){
+   position=object();put(position,"event","position");put(position,"position",snap.position);put(position,"sessionPosition",snap.sessionPosition);put(position,"sessionTick",snap.sessionTick);put(position,"playing",snap.playing);
+   put(position,"countToken",snap.countToken);put(position,"countBeat",snap.countBeat);
+   lastPlaying=snap.playing;
+  }
+  if(pendingMidiCount.load(std::memory_order_acquire)>0){
+   std::lock_guard guard(lock);
+   count=receivedCount;std::copy_n(received.begin(),count,captured.begin());receivedCount=0;
+   pendingMidiCount.store(0,std::memory_order_release);
   }
   if(!position.isVoid())send(position);
   for(size_t i=0;i<count;++i)send(captured[i].event());
@@ -244,6 +292,7 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
  void renderInput(float* outL,float* outR,int n,bool offline,const float* inL,const float* inR){
   if(inL&&inR&&timeline.performance&&timeline.dsp)liveAudio.capture(inL,inR,n);
   timeline.render(outL,outR,n,offline,&liveAudio,inL,inR);
+  publishTransport();
  }
  static const Effect& liveEffect(const Rack& rack,const std::string& id){
   for(const auto& fx:rack.effects)if(fx.id==id)return fx;
@@ -361,8 +410,10 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
     if(rt.midiChannel>0&&(ch+1)!=rt.midiChannel)accept=false;
     if((type==8||type==9)&&rt.transpose!=0)capturedNote.data1=uint8_t(std::clamp(int(note.data1)+rt.transpose,0,127));
    }
-   if(accept||capture.controller||performanceInput)
+   if(accept||capture.controller||performanceInput){
     received[receivedCount++]={accept?capture.track:-1,capturedNote,timeline.frame/timeline.rate,(performanceInput||capture.controller)?id:String(),receivedAtMs};
+    pendingMidiCount.store(receivedCount,std::memory_order_release);
+   }
   }
  }
  void selectInputs(const var& request){
@@ -390,14 +441,14 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
   }
   Timeline next(rate);
   for(const auto& r:*racks){
-   auto spec=rack(r,bool(r["audioTrack"]));auto core=std::make_unique<Core>();core->load(spec,rate);next.tracks.push_back({std::move(spec),std::move(core)});
+   auto spec=rack(r,bool(r["audioTrack"]));auto core=std::make_shared<Core>();core->load(spec,rate);next.tracks.push_back({std::move(spec),std::move(core)});
    auto& t=next.tracks.back();
    for(size_t i=0;i<2;++i)t.sends[i]=t.sendBase[i]=field(r["sends"],Timeline::busNames[i],0,0,1);
   }
   for(size_t i=0;i<next.buses.size();++i){
    const auto& value=q["buses"][Timeline::busNames[i]];if(value.isVoid())continue;
    auto& bus=next.buses[i];bus.rack=rack(value,true);bus.emptyReturn=i<2&&bus.rack.effects.empty();
-   bus.core=std::make_unique<Core>();bus.core->load(bus.rack,rate);
+   bus.core=std::make_shared<Core>();bus.core->load(bus.rack,rate);
   }
   next.setupScratch();
   auto config=liveAudio.config;
@@ -411,7 +462,8 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
    return true;
   });
   {std::lock_guard guard(lock);std::swap(next,timeline);newAssets.swap(audioAssets);old.swap(liveAudio.effects);liveAudio.resetCapture();
-   liveAudio.set(std::move(config),std::move(effects),rate);receivedCount=0;activeRoutes.clear();updateAudioCaptureFlag();refreshRoutes();}
+   liveAudio.set(std::move(config),std::move(effects),rate);receivedCount=0;pendingMidiCount.store(0,std::memory_order_release);activeRoutes.clear();updateAudioCaptureFlag();refreshRoutes();publishTransport();}
+  publishMeterTargets();
   syncAudioCaptureDevice();
  }
  void play(const var& q){
@@ -444,8 +496,9 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
     dest.inputMonitor=source.inputMonitor;dest.audioInputMode=source.audioInputMode;dest.audioInputGain=source.audioInputGain;
     dest.midiDeviceId=source.midiDeviceId;dest.midiChannel=source.midiChannel;dest.transpose=source.transpose;
    }
-   std::swap(timeline,plan);timeline.resetVoices();lastPlaying=true;
+   std::swap(timeline,plan);timeline.resetVoices();lastPlaying=true;publishTransport();
   }
+  publishMeterTargets();
  }
  var command(const var& q){
   const auto op=text(q,"op");auto out=object();
@@ -462,6 +515,13 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
    return out;
   }
   if(op=="configureOutput"){configureOutput(OutputRequest::parse(q["output"]),wantAudioCapture());return devices();}
+  if(op=="setDspBackend"){
+   setDspBackend(parseDspBackend(text(q,"backend")));
+   put(out,"dspBackend",String(dspBackendName(dspBackend())));
+   juce::Array<var> backends;for(const auto& b:availableDspBackends())backends.add(String(b));
+   put(out,"availableDspBackends",backends);
+   return out;
+  }
   if(op=="load"||op=="status")ensureOutput();
   if(op=="load"){load(q);juce::Array<var> params;for(const auto& t:timeline.tracks){juce::Array<var> set;for(const auto& p:t.core->parameters())set.add(json(p));params.add(set);}put(out,"parameters",params);return out;}
   if(op=="replaceRack"){
@@ -497,12 +557,15 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
    return inspectFrame(frame,rate,device!="channel" && device!="instrument",wave,spectrum,performance);
   }
   if(op=="meters"){
+   MeterTargets copy;
+   {std::lock_guard mguard(meterMutex);copy=meterTargets;}
    juce::Array<var> levels,buses;
-   auto read=[&](const auto& track){
-    auto rms=track.core?track.core->probes().readMeter(timeline.rate):std::array<double,2>{};
+   auto read=[&](const std::shared_ptr<Core>& core){
+    auto rms=core?core->probes().readMeter(copy.rate):std::array<double,2>{};
     juce::Array<var> pair;pair.add(rms[0]);pair.add(rms[1]);return pair;
    };
-   {std::lock_guard guard(lock);for(auto& t:timeline.tracks)levels.add(read(t));for(auto& t:timeline.buses)buses.add(read(t));}
+   for(const auto& core:copy.tracks)levels.add(read(core));
+   for(const auto& core:copy.buses)buses.add(read(core));
    put(out,"tracks",levels);put(out,"buses",buses);return out;
   }
   if(op=="play"){play(q);return out;}
@@ -665,8 +728,8 @@ struct NativeHost final:juce::AudioIODeviceCallback,juce::MidiInputCallback,juce
    put(out,"left",left);put(out,"right",right);return out;
   }
   std::lock_guard guard(lock);
-  if(op=="stop"){timeline.stop();return out;}
-  if(op=="seek"){timeline.seek(timeline.frames(number(q["position"],0,1e9)));return out;}
+  if(op=="stop"){timeline.stop();publishTransport();return out;}
+  if(op=="seek"){timeline.seek(timeline.frames(number(q["position"],0,1e9)));publishTransport();return out;}
   if(op=="setLoop"){timeline.setLoop(q["loop"]);return out;}
   auto index=timeline.targetIndex(q["track"]);auto& t=timeline.target(index);if(!t.core)throw std::runtime_error("Missing native rack");
   if(op=="setParam"||op=="resumeParam"){
@@ -713,7 +776,11 @@ int main(int argc,char** argv){
  for(int i=1;i<argc;++i){
   const std::string a=argv[i];if(a=="--headless")headless=true;
   else if(a=="--sample-rate"&&i+1<argc){rate=std::atof(argv[++i]);if(!(rate>=8000&&rate<=384000))return 2;}
-  else {std::cerr<<"Usage: ShallowGrooveEngine [--headless] [--sample-rate Hz]\n";return 2;}
+  else if(a=="--dsp-backend"&&i+1<argc){try{sg::setDspBackend(sg::parseDspBackend(argv[++i]));}catch(...){return 2;}}
+  else if(a.starts_with("--dsp-backend=")){try{sg::setDspBackend(sg::parseDspBackend(a.substr(14)));}catch(...){return 2;}}
+  else if(a=="--dsp-cache-dir"&&i+1<argc){sg::setDspCacheDirectory(argv[++i]);}
+  else if(a.starts_with("--dsp-cache-dir=")){sg::setDspCacheDirectory(a.substr(16));}
+  else {std::cerr<<"Usage: ShallowGrooveEngine [--headless] [--sample-rate Hz] [--dsp-backend auto|llvm|wasm|interpreter] [--dsp-cache-dir DIR]\n";return 2;}
  }
  if(!openProtocol())return 2;
  juce::ScopedJuceInitialiser_GUI initialiser;

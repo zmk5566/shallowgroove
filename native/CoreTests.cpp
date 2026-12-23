@@ -143,5 +143,49 @@ int main(int argc,char** argv) {
     std::thread audio([&]{while(run.load())engine.render(left.data(),right.data(),512);});
     for(int i=0;i<4;++i){rack.values["Tone"]=i*.1f;engine.load(rack,48000);}
     run.store(false);audio.join();
-    std::cout<<"native core MIDI, parameter automation, bypass, hot swap, compiler validation and factory rack passed\n";
+
+    // Verify all compiled DSP JIT backends (LLVM, WASM, Interpreter) produce matching audio & reject bad code.
+    {
+        const auto savedBackend = sg::dspBackend();
+        const auto backends = sg::availableDspBackends();
+        require(!backends.empty(), "expected at least one DSP backend");
+        for (const auto& name : backends) {
+            if (name == "auto") continue;
+            sg::setDspBackend(sg::parseDspBackend(name));
+            sg::Core backendCore;
+            sg::Rack testRack;
+            testRack.instrument = R"dsp(
+                declare name "BackendCheck";
+                declare nvoices "4";
+                import("stdfaust.lib");
+                f = hslider("freq", 440, 20, 20000, 1);
+                g = button("gate");
+                v = hslider("gain", 0.5, 0, 1, 0.001);
+                process = os.osc(f) * g * v <: _, _;
+            )dsp";
+            testRack.effects.push_back({"gain-fx", R"dsp(
+                declare name "GainFX";
+                a = hslider("Amt", 0.5, 0, 2, 0.01);
+                process = *(a), *(a);
+            )dsp", {{"Amt", 0.5f}}, false});
+            backendCore.load(testRack, 48000);
+            std::array<float, 256> bL{}, bR{};
+            std::array<sg::Midi, 1> note{{{0, 0x90, 69, 127}}};
+            backendCore.render(bL.data(), bR.data(), 256, note);
+            require(std::all_of(bL.begin(), bL.end(), [](float x){ return std::isfinite(x); }), "backend non-finite output");
+            float rms = 0;
+            for (int i = 0; i < 256; ++i) rms += bL[i] * bL[i];
+            rms = std::sqrt(rms / 256.f);
+            require(rms > 0.2f && rms < 0.5f, ("backend unexpected RMS: " + name).c_str());
+
+            // Verify syntax errors still fail cleanly on every backend.
+            bool rejected = false;
+            sg::Rack badRack = testRack;
+            badRack.instrument = "process = undefined_symbol_xyz;";
+            try { backendCore.load(badRack, 48000); } catch (const std::exception&) { rejected = true; }
+            require(rejected, ("backend accepted invalid Faust: " + name).c_str());
+        }
+        sg::setDspBackend(savedBackend);
+    }
+    std::cout<<"native core MIDI, parameter automation, bypass, hot swap, compiler validation, JIT backends and factory rack passed\n";
 }
