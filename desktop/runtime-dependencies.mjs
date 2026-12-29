@@ -73,7 +73,7 @@ export async function runtimeDependencies(app,{dryRun=false}={}){
    const path=join(modules,entry.name);
    if(entry.name.startsWith('@')){await prune(path);continue;}
    if(!keep.has(path)){
-    removed.push(path.slice(app.length+1));
+    removed.push(path.slice(app.length+1).replaceAll(sep,'/'));
     if(!dryRun)await rm(path,{recursive:true,force:true});
    }else await prune(join(path,'node_modules'));
   }
