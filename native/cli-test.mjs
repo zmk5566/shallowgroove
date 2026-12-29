@@ -198,4 +198,8 @@ try{
  const restored=await inject(Array(64).fill(0.1),Array(64).fill(-0.9));
  near(restored.left[32],1.0);near(restored.right[32],1.0);
  await command('quit');console.log('Native transport, routing, Session tempo ramps, monitoring and failed-swap rollback passed');
+}catch(err){
+ console.error('CLI_TEST_ERROR:',err?.message??String(err));
+ console.error((err?.stack??'').split('\n').slice(0,5).join('\n'));
+ process.exitCode=1;
 }finally{child.stdin.end();child.kill();}

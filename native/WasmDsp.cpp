@@ -532,8 +532,24 @@ private:
     void callUnchecked(const wasmtime_func_t& fn, wasmtime_val_raw_t* args, size_t len) noexcept {
         wasm_trap_t* trap = nullptr;
         wasmtime_error_t* err = wasmtime_func_call_unchecked(ctx_, &fn, args, len, &trap);
-        if (err) wasmtime_error_delete(err);
-        if (trap) wasm_trap_delete(trap);
+        if (err) {
+            static std::atomic<bool> loggedErr{false};
+            if (!loggedErr.exchange(true)) {
+                std::fprintf(stderr, "[WasmDsp] call error: %s\n", wasmtimeErrorString(err).c_str());
+                std::fflush(stderr);
+            } else {
+                wasmtime_error_delete(err);
+            }
+        }
+        if (trap) {
+            static std::atomic<bool> loggedTrap{false};
+            if (!loggedTrap.exchange(true)) {
+                std::fprintf(stderr, "[WasmDsp] trap: %s\n", trapString(trap).c_str());
+                std::fflush(stderr);
+            } else {
+                wasm_trap_delete(trap);
+            }
+        }
     }
 
     std::shared_ptr<WasmFactoryImpl> factory_;

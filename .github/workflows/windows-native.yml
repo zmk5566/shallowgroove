@@ -42,7 +42,7 @@ jobs:
             & $Block 2>&1 | ForEach-Object { $captured += "$_"; Write-Host "$_" }
             $code = $LASTEXITCODE
             if ($code -ne 0) {
-              $tail = ($captured | Select-Object -Last 25) -join ' | '
+              $tail = ($captured | Where-Object { "$_".Trim() -ne '' } | Select-Object -Last 35) -join ' | '
               Write-Host "::error title=$Label failed (exit $code)::$tail"
               exit $code
             }
@@ -60,7 +60,7 @@ jobs:
             & $Block 2>&1 | ForEach-Object { $captured += "$_"; Write-Host "$_" }
             $code = $LASTEXITCODE
             if ($code -ne 0) {
-              $tail = ($captured | Select-Object -Last 25) -join ' | '
+              $tail = ($captured | Where-Object { "$_".Trim() -ne '' } | Select-Object -Last 35) -join ' | '
               Write-Host "::error title=$Label failed (exit $code)::$tail"
               exit $code
             }

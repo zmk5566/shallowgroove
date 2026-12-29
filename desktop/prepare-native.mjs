@@ -76,9 +76,14 @@ export async function prepareNative(destination,platform){
   }
  }
  if(platform===process.platform){
-  run(process.execPath,[join(root,'native','cli-test.mjs'),binary],{
-   env:{...process.env,SG_FAUST_LIBRARY_DIR:join(destination,'faust')},timeout:60000
-  });
+  try{
+   run(process.execPath,[join(root,'native','cli-test.mjs'),binary],{
+    env:{...process.env,SG_FAUST_LIBRARY_DIR:join(destination,'faust')},timeout:60000
+   });
+  }catch(err){
+   console.error('native/cli-test.mjs failed with status',err?.status??err?.signal??1);
+   process.exit(typeof err?.status==='number'&&err.status>0?err.status:1);
+  }
  }
 }
 if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])) {
