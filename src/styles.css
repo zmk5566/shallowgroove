@@ -309,6 +309,9 @@ aside.assistant { flex: none; display: flex; border-left: 1px solid var(--line);
 
 .history-panel > div { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:10px 0; }
 .history-panel label { display:flex; align-items:center; gap:5px; }
+.history-panel .undo-archive { margin:8px 0; padding:8px; border:1px solid var(--line); background:var(--panel); }
+.history-panel .undo-archive summary { display:flex; align-items:center; justify-content:space-between; gap:8px; cursor:pointer; }
+.history-panel .undo-archive li { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 
 .automation-lane { display:grid; grid-template-columns:var(--track-label-width) 1fr; min-height:145px; height:145px; flex:none; border-bottom:1px solid var(--signal); background:#191914; }
 .automation-controls { display:flex; flex-direction:column; gap:4px; padding:5px; min-width:0; font-size:9px; }
