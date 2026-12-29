@@ -33,8 +33,6 @@ jobs:
           arch: x64
       - name: Build and stage standalone runtime
         shell: pwsh
-        env:
-          SG_EXPECT_WASMTIME: '1'
         run: |
           function Run-Checked([string]$Label, [scriptblock]$Block) {
             Write-Host "=== $Label ==="

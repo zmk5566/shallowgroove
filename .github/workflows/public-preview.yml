@@ -101,8 +101,6 @@ jobs:
           node --test --test-name-pattern="native WAV" desktop/export-audio.test.cjs
       - name: Package Windows installer and ZIP
         if: matrix.target == 'Windows-x64'
-        env:
-          SG_EXPECT_WASMTIME: '1'
         run: |
           export SG_WINDOWS_NATIVE_RUNTIME="$(cygpath -w "$PWD/build/windows-x64-native")"
           npm run package:win
