@@ -149,21 +149,46 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          run_gh() {
+            local out
+            if ! out=$("$@" 2>&1); then
+              printf '%s\n' "$out"
+              local summary
+              summary=$(printf '%s\n' "$out" | tr '\n' ' ' | cut -c1-400)
+              echo "::error::gh command failed ($*): $summary"
+              exit 1
+            fi
+            printf '%s\n' "$out"
+          }
           version=$(node -p "require('./package.json').version")
           tag="v$version"
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            test "$GITHUB_REF_NAME" = "$tag"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "$tag" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
           fi
-          git fetch --no-tags origin "refs/tags/$tag:refs/tags/$tag"
-          test "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA"
+          # actions/checkout@v4 creates a lightweight local tag on tag pushes, which would
+          # reject a non-forced fetch of an annotated remote tag ("would clobber existing tag").
+          git fetch --no-tags --force origin "+refs/tags/$tag:refs/tags/$tag"
+          tag_commit=$(git rev-parse "$tag^{commit}")
+          if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag $tag points to $tag_commit, expected $GITHUB_SHA"
+            exit 1
+          fi
+          ls -laR packages || true
           files=(
             "packages/ShallowGroove-$tag-macOS-arm64.zip"
             "packages/ShallowGroove-$tag-Windows-x64.zip"
             "packages/installer/ShallowGroove-Setup-$version.exe"
           )
-          for asset in "${files[@]}"; do test -s "$asset"; done
+          for asset in "${files[@]}"; do
+            if [[ ! -s "$asset" ]]; then
+              echo "::error::Missing or empty release asset: $asset"
+              exit 1
+            fi
+          done
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "${files[@]}" --clobber
+            run_gh gh release upload "$tag" "${files[@]}" --clobber
           else
             flags=(--verify-tag --title "ShallowGroove $tag" --generate-notes)
             if [[ "$version" == *-* ]]; then
@@ -171,5 +196,5 @@ jobs:
             else
               flags+=(--latest)
             fi
-            gh release create "$tag" "${files[@]}" "${flags[@]}"
+            run_gh gh release create "$tag" "${files[@]}" "${flags[@]}"
           fi
