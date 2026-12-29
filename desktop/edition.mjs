@@ -9,7 +9,7 @@ export async function stageApplication(root,platform,privateEdition=privateBuild
  const stage=await mkdtemp(join(output,'build-'+platform+'-')),app=join(stage,'app');
  await mkdir(app);
  for(const file of ['package.json','package-lock.json','LICENSE','LICENSE-EXAMPLES','NOTICE.md','desktop','server','src','dist']){
-  await cp(join(root,file),join(app,file),{recursive:true,filter:path=>basename(path)!=='private-config.json'&&!/^\.env(?:\.|$)/.test(basename(path))});
+  await cp(join(root,file),join(app,file),{recursive:true,filter:path=>basename(path)!=='node_modules'&&basename(path)!=='private-config.json'&&!/^\.env(?:\.|$)/.test(basename(path))});
  }
  await cp(join(root,'patches/effects'),join(app,'patches/effects'),{recursive:true});
  if(privateEdition){

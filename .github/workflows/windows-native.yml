@@ -32,17 +32,27 @@ jobs:
         with:
           arch: x64
       - name: Build and stage standalone runtime
+        shell: pwsh
+        env:
+          SG_EXPECT_WASMTIME: '1'
         run: |
           nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory "$env:RUNNER_TEMP/webview2" -NonInteractive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake -S native -B build-native -G Ninja -DCMAKE_BUILD_TYPE=Release "-DJUCE_WEBVIEW2_PACKAGE_LOCATION=$env:RUNNER_TEMP/webview2"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node desktop/prepare-native.mjs build/windows-x64-native
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build build-native --config Release --target ShallowGrooveHostCheck --parallel 3
+          cmake --build build-native --config Release --target ShallowGrooveHostCheck ShallowGrooveCoreCheck --parallel 3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check staged runtime
         shell: pwsh
         run: |
           Rename-Item $env:FAUST_ROOT faust-sdk-offline
           $env:SG_TEST_NATIVE_BINARY = (Resolve-Path build/windows-x64-native/ShallowGrooveEngine.exe).Path
+          $env:SG_FAUST_LIBRARY_DIR = (Resolve-Path build/windows-x64-native/faust).Path
+          $coreCheck = (Get-ChildItem build-native -Filter ShallowGrooveCoreCheck.exe -Recurse | Select-Object -First 1).FullName
+          & $coreCheck .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $hostCheck = (Get-ChildItem build-native -Filter ShallowGrooveHostCheck.exe -Recurse | Select-Object -First 1).FullName
           & $hostCheck --fx "build/windows-x64-native/plug-ins/ShallowGroove FX.vst3"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -53,6 +63,7 @@ jobs:
           node native/inspector-test.mjs $env:SG_TEST_NATIVE_BINARY
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --test --test-name-pattern="native WAV" desktop/export-audio.test.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64-native

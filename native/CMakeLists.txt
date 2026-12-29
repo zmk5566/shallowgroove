@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ShallowGrooveNative VERSION 0.5.0 LANGUAGES C CXX)
+project(ShallowGrooveNative VERSION 0.6.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(FetchContent)
@@ -55,8 +55,10 @@ if(SG_ENABLE_WASMTIME)
    set(SG_WASMTIME_LIB "${_wt_candidate}/lib/libwasmtime.a")
    set(SG_WASMTIME_INCLUDE "${_wt_candidate}/include")
    set(SG_HAS_WASM_JIT 1)
-  elseif(WIN32 AND EXISTS "${_wt_candidate}/lib/wasmtime.dll.lib")
+  elseif(WIN32 AND EXISTS "${_wt_candidate}/lib/wasmtime.dll.lib" AND EXISTS "${_wt_candidate}/lib/wasmtime.dll")
    set(SG_WASMTIME_LIB "${_wt_candidate}/lib/wasmtime.dll.lib")
+   set(SG_WASMTIME_DLL "${_wt_candidate}/lib/wasmtime.dll")
+   set(SG_WASMTIME_DLL_DIR "${_wt_candidate}/lib")
    set(SG_WASMTIME_INCLUDE "${_wt_candidate}/include")
    set(SG_HAS_WASM_JIT 1)
   endif()
@@ -149,15 +151,26 @@ if(WIN32)
  get_filename_component(_faust_lib_dir "${FAUST_LIBRARY}" DIRECTORY)
  find_file(FAUST_DLL faust.dll HINTS "${_faust_lib_dir}" "$ENV{FAUST_ROOT}/bin" REQUIRED)
  get_filename_component(FAUST_DLL_DIR "${FAUST_DLL}" DIRECTORY)
+ set(_engine_dll_dirs "${FAUST_DLL_DIR}")
  add_custom_command(TARGET ShallowGrooveEngine POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
   "${FAUST_DLL}" "$<TARGET_FILE_DIR:ShallowGrooveEngine>")
+ add_custom_command(TARGET ShallowGrooveCoreCheck POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+  "${FAUST_DLL}" "$<TARGET_FILE_DIR:ShallowGrooveCoreCheck>")
  install(FILES "${FAUST_DLL}" DESTINATION . COMPONENT Engine)
+ if(SG_HAS_WASM_JIT AND SG_WASMTIME_DLL)
+  list(APPEND _engine_dll_dirs "${SG_WASMTIME_DLL_DIR}")
+  add_custom_command(TARGET ShallowGrooveEngine POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+   "${SG_WASMTIME_DLL}" "$<TARGET_FILE_DIR:ShallowGrooveEngine>")
+  add_custom_command(TARGET ShallowGrooveCoreCheck POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+   "${SG_WASMTIME_DLL}" "$<TARGET_FILE_DIR:ShallowGrooveCoreCheck>")
+  install(FILES "${SG_WASMTIME_DLL}" DESTINATION . COMPONENT Engine)
+ endif()
  set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)
  set(CMAKE_INSTALL_SYSTEM_RUNTIME_COMPONENT Engine)
  include(InstallRequiredSystemLibraries)
  install(TARGETS ShallowGrooveEngine RUNTIME_DEPENDENCY_SET EngineDLLs RUNTIME DESTINATION . COMPONENT Engine)
  install(RUNTIME_DEPENDENCY_SET EngineDLLs
-  DIRECTORIES "${FAUST_DLL_DIR}"
+  DIRECTORIES ${_engine_dll_dirs}
   # Windows may reference its optional Application Guard component from system DLLs.
   PRE_EXCLUDE_REGEXES "^[Aa][Pp][Ii]-" "^[Ee][Xx][Tt]-" "^[Hh]vsi[Ff]ile[Tt]rust[.]dll$"
   POST_EXCLUDE_REGEXES "/[Ss][Yy][Ss][Tt][Ee][Mm]32/"

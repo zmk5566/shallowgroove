@@ -1,0 +1,31 @@
+{
+  "name": "@hexblocks/dsh-service",
+  "version": "0.1.0",
+  "description": "Cordis Host service (ctx.hexblocks) connecting DeepSeek Harness plugins and first-party apps to HexBlocks hardware and simulators.",
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./eca": {
+      "types": "./lib/eca.d.ts",
+      "default": "./lib/eca.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["lib", "README.md"],
+  "engines": {
+    "dsh": ">=0.3.0-rc.1",
+    "node": "^24.22.3 || >=26.13.1"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "~3.19.0",
+    "ws": "^8.18.0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.2.1"
+  }
+}

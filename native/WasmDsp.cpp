@@ -59,36 +59,116 @@ wasm_engine_t* sharedWasmEngine() {
 }
 
 // Fast unchecked math host callbacks for Faust WASM modules.
-template <float (*Fn)(float)>
-wasm_trap_t* math1f(void*, wasmtime_caller_t*, wasmtime_val_raw_t* args, size_t) {
-    args[0].f32 = Fn(args[0].f32);
-    return nullptr;
-}
-template <float (*Fn)(float, float)>
-wasm_trap_t* math2f(void*, wasmtime_caller_t*, wasmtime_val_raw_t* args, size_t) {
-    args[0].f32 = Fn(args[0].f32, args[1].f32);
-    return nullptr;
-}
-template <double (*Fn)(double)>
-wasm_trap_t* math1d(void*, wasmtime_caller_t*, wasmtime_val_raw_t* args, size_t) {
-    args[0].f64 = Fn(args[0].f64);
-    return nullptr;
-}
-template <double (*Fn)(double, double)>
-wasm_trap_t* math2d(void*, wasmtime_caller_t*, wasmtime_val_raw_t* args, size_t) {
-    args[0].f64 = Fn(args[0].f64, args[1].f64);
-    return nullptr;
-}
+// Explicit non-overloaded wrappers avoid taking addresses of std:: math functions
+// (unspecified in C++20 and error-prone with MSVC <cmath> overloads).
+#define SG_WASM_MATH1F(name, expr) \
+    wasm_trap_t* math1f_##name(void*, wasmtime_caller_t*, wasmtime_val_raw_t* args, size_t) { \
+        const float x = args[0].f32; \
+        args[0].f32 = static_cast<float>(expr); \
+        return nullptr; \
+    }
+#define SG_WASM_MATH2F(name, expr) \
+    wasm_trap_t* math2f_##name(void*, wasmtime_caller_t*, wasmtime_val_raw_t* args, size_t) { \
+        const float a = args[0].f32; \
+        const float b = args[1].f32; \
+        args[0].f32 = static_cast<float>(expr); \
+        return nullptr; \
+    }
+#define SG_WASM_MATH1D(name, expr) \
+    wasm_trap_t* math1d_##name(void*, wasmtime_caller_t*, wasmtime_val_raw_t* args, size_t) { \
+        const double x = args[0].f64; \
+        args[0].f64 = static_cast<double>(expr); \
+        return nullptr; \
+    }
+#define SG_WASM_MATH2D(name, expr) \
+    wasm_trap_t* math2d_##name(void*, wasmtime_caller_t*, wasmtime_val_raw_t* args, size_t) { \
+        const double a = args[0].f64; \
+        const double b = args[1].f64; \
+        args[0].f64 = static_cast<double>(expr); \
+        return nullptr; \
+    }
+
+SG_WASM_MATH1F(acosf, std::acos(x))
+SG_WASM_MATH1F(asinf, std::asin(x))
+SG_WASM_MATH1F(atanf, std::atan(x))
+SG_WASM_MATH1F(acoshf, std::acosh(x))
+SG_WASM_MATH1F(asinhf, std::asinh(x))
+SG_WASM_MATH1F(atanhf, std::atanh(x))
+SG_WASM_MATH1F(cbrtf, std::cbrt(x))
+SG_WASM_MATH1F(ceilf, std::ceil(x))
+SG_WASM_MATH1F(cosf, std::cos(x))
+SG_WASM_MATH1F(coshf, std::cosh(x))
+SG_WASM_MATH1F(expf, std::exp(x))
+SG_WASM_MATH1F(exp2f, std::exp2(x))
+SG_WASM_MATH1F(exp10f, std::pow(10.0f, x))
+SG_WASM_MATH1F(fabsf, std::fabs(x))
+SG_WASM_MATH1F(floorf, std::floor(x))
+SG_WASM_MATH1F(logf, std::log(x))
+SG_WASM_MATH1F(log10f, std::log10(x))
+SG_WASM_MATH1F(log2f, std::log2(x))
+SG_WASM_MATH1F(rintf, std::rint(x))
+SG_WASM_MATH1F(roundf, std::round(x))
+SG_WASM_MATH1F(sinf, std::sin(x))
+SG_WASM_MATH1F(sinhf, std::sinh(x))
+SG_WASM_MATH1F(sqrtf, std::sqrt(x))
+SG_WASM_MATH1F(tanf, std::tan(x))
+SG_WASM_MATH1F(tanhf, std::tanh(x))
+SG_WASM_MATH1F(truncf, std::trunc(x))
+
+SG_WASM_MATH2F(atan2f, std::atan2(a, b))
+SG_WASM_MATH2F(copysignf, std::copysign(a, b))
+SG_WASM_MATH2F(fmaxf, a > b ? a : b)
+SG_WASM_MATH2F(fminf, a < b ? a : b)
+SG_WASM_MATH2F(fmodf, std::fmod(a, b))
+SG_WASM_MATH2F(hypotf, std::hypot(a, b))
+SG_WASM_MATH2F(powf, std::pow(a, b))
+SG_WASM_MATH2F(remainderf, std::remainder(a, b))
+
+SG_WASM_MATH1D(acos, std::acos(x))
+SG_WASM_MATH1D(asin, std::asin(x))
+SG_WASM_MATH1D(atan, std::atan(x))
+SG_WASM_MATH1D(acosh, std::acosh(x))
+SG_WASM_MATH1D(asinh, std::asinh(x))
+SG_WASM_MATH1D(atanh, std::atanh(x))
+SG_WASM_MATH1D(cbrt, std::cbrt(x))
+SG_WASM_MATH1D(ceil, std::ceil(x))
+SG_WASM_MATH1D(cos, std::cos(x))
+SG_WASM_MATH1D(cosh, std::cosh(x))
+SG_WASM_MATH1D(exp, std::exp(x))
+SG_WASM_MATH1D(exp2, std::exp2(x))
+SG_WASM_MATH1D(exp10, std::pow(10.0, x))
+SG_WASM_MATH1D(fabs, std::fabs(x))
+SG_WASM_MATH1D(floor, std::floor(x))
+SG_WASM_MATH1D(log, std::log(x))
+SG_WASM_MATH1D(log10, std::log10(x))
+SG_WASM_MATH1D(log2, std::log2(x))
+SG_WASM_MATH1D(rint, std::rint(x))
+SG_WASM_MATH1D(round, std::round(x))
+SG_WASM_MATH1D(sin, std::sin(x))
+SG_WASM_MATH1D(sinh, std::sinh(x))
+SG_WASM_MATH1D(sqrt, std::sqrt(x))
+SG_WASM_MATH1D(tan, std::tan(x))
+SG_WASM_MATH1D(tanh, std::tanh(x))
+SG_WASM_MATH1D(trunc, std::trunc(x))
+
+SG_WASM_MATH2D(atan2, std::atan2(a, b))
+SG_WASM_MATH2D(copysign, std::copysign(a, b))
+SG_WASM_MATH2D(fmax, a > b ? a : b)
+SG_WASM_MATH2D(fmin, a < b ? a : b)
+SG_WASM_MATH2D(fmod, std::fmod(a, b))
+SG_WASM_MATH2D(hypot, std::hypot(a, b))
+SG_WASM_MATH2D(pow, std::pow(a, b))
+SG_WASM_MATH2D(remainder, std::remainder(a, b))
+
+#undef SG_WASM_MATH1F
+#undef SG_WASM_MATH2F
+#undef SG_WASM_MATH1D
+#undef SG_WASM_MATH2D
+
 wasm_trap_t* math1i_abs(void*, wasmtime_caller_t*, wasmtime_val_raw_t* args, size_t) {
     args[0].i32 = args[0].i32 < 0 ? -args[0].i32 : args[0].i32;
     return nullptr;
 }
-float exp10f_impl(float x) { return std::pow(10.0f, x); }
-double exp10d_impl(double x) { return std::pow(10.0, x); }
-float minf_impl(float a, float b) { return a < b ? a : b; }
-float maxf_impl(float a, float b) { return a > b ? a : b; }
-double mind_impl(double a, double b) { return a < b ? a : b; }
-double maxd_impl(double a, double b) { return a > b ? a : b; }
 
 void defineEnvFunc(wasmtime_linker_t* linker, const char* bareName,
                    const wasm_functype_t* ty, wasmtime_func_unchecked_callback_t cb) {
@@ -109,81 +189,81 @@ void registerMathImports(wasmtime_linker_t* linker) {
     wasm_functype_t* f64_2 = wasm_functype_new_2_1(wasm_valtype_new_f64(), wasm_valtype_new_f64(), wasm_valtype_new_f64());
     wasm_functype_t* i32_1 = wasm_functype_new_1_1(wasm_valtype_new_i32(), wasm_valtype_new_i32());
 
-    defineEnvFunc(linker, "acosf", f32_1, math1f<std::acos>);
-    defineEnvFunc(linker, "asinf", f32_1, math1f<std::asin>);
-    defineEnvFunc(linker, "atanf", f32_1, math1f<std::atan>);
-    defineEnvFunc(linker, "acoshf", f32_1, math1f<std::acosh>);
-    defineEnvFunc(linker, "asinhf", f32_1, math1f<std::asinh>);
-    defineEnvFunc(linker, "atanhf", f32_1, math1f<std::atanh>);
-    defineEnvFunc(linker, "cbrtf", f32_1, math1f<std::cbrt>);
-    defineEnvFunc(linker, "ceilf", f32_1, math1f<std::ceil>);
-    defineEnvFunc(linker, "cosf", f32_1, math1f<std::cos>);
-    defineEnvFunc(linker, "coshf", f32_1, math1f<std::cosh>);
-    defineEnvFunc(linker, "expf", f32_1, math1f<std::exp>);
-    defineEnvFunc(linker, "exp2f", f32_1, math1f<std::exp2>);
-    defineEnvFunc(linker, "exp10f", f32_1, math1f<exp10f_impl>);
-    defineEnvFunc(linker, "fabsf", f32_1, math1f<std::fabs>);
-    defineEnvFunc(linker, "floorf", f32_1, math1f<std::floor>);
-    defineEnvFunc(linker, "logf", f32_1, math1f<std::log>);
-    defineEnvFunc(linker, "log10f", f32_1, math1f<std::log10>);
-    defineEnvFunc(linker, "log2f", f32_1, math1f<std::log2>);
-    defineEnvFunc(linker, "rintf", f32_1, math1f<std::rint>);
-    defineEnvFunc(linker, "roundf", f32_1, math1f<std::round>);
-    defineEnvFunc(linker, "sinf", f32_1, math1f<std::sin>);
-    defineEnvFunc(linker, "sinhf", f32_1, math1f<std::sinh>);
-    defineEnvFunc(linker, "sqrtf", f32_1, math1f<std::sqrt>);
-    defineEnvFunc(linker, "tanf", f32_1, math1f<std::tan>);
-    defineEnvFunc(linker, "tanhf", f32_1, math1f<std::tanh>);
-    defineEnvFunc(linker, "truncf", f32_1, math1f<std::trunc>);
+    defineEnvFunc(linker, "acosf", f32_1, math1f_acosf);
+    defineEnvFunc(linker, "asinf", f32_1, math1f_asinf);
+    defineEnvFunc(linker, "atanf", f32_1, math1f_atanf);
+    defineEnvFunc(linker, "acoshf", f32_1, math1f_acoshf);
+    defineEnvFunc(linker, "asinhf", f32_1, math1f_asinhf);
+    defineEnvFunc(linker, "atanhf", f32_1, math1f_atanhf);
+    defineEnvFunc(linker, "cbrtf", f32_1, math1f_cbrtf);
+    defineEnvFunc(linker, "ceilf", f32_1, math1f_ceilf);
+    defineEnvFunc(linker, "cosf", f32_1, math1f_cosf);
+    defineEnvFunc(linker, "coshf", f32_1, math1f_coshf);
+    defineEnvFunc(linker, "expf", f32_1, math1f_expf);
+    defineEnvFunc(linker, "exp2f", f32_1, math1f_exp2f);
+    defineEnvFunc(linker, "exp10f", f32_1, math1f_exp10f);
+    defineEnvFunc(linker, "fabsf", f32_1, math1f_fabsf);
+    defineEnvFunc(linker, "floorf", f32_1, math1f_floorf);
+    defineEnvFunc(linker, "logf", f32_1, math1f_logf);
+    defineEnvFunc(linker, "log10f", f32_1, math1f_log10f);
+    defineEnvFunc(linker, "log2f", f32_1, math1f_log2f);
+    defineEnvFunc(linker, "rintf", f32_1, math1f_rintf);
+    defineEnvFunc(linker, "roundf", f32_1, math1f_roundf);
+    defineEnvFunc(linker, "sinf", f32_1, math1f_sinf);
+    defineEnvFunc(linker, "sinhf", f32_1, math1f_sinhf);
+    defineEnvFunc(linker, "sqrtf", f32_1, math1f_sqrtf);
+    defineEnvFunc(linker, "tanf", f32_1, math1f_tanf);
+    defineEnvFunc(linker, "tanhf", f32_1, math1f_tanhf);
+    defineEnvFunc(linker, "truncf", f32_1, math1f_truncf);
 
-    defineEnvFunc(linker, "atan2f", f32_2, math2f<std::atan2>);
-    defineEnvFunc(linker, "copysignf", f32_2, math2f<std::copysign>);
-    defineEnvFunc(linker, "fmaxf", f32_2, math2f<maxf_impl>);
-    defineEnvFunc(linker, "fminf", f32_2, math2f<minf_impl>);
-    defineEnvFunc(linker, "fmodf", f32_2, math2f<std::fmod>);
-    defineEnvFunc(linker, "hypotf", f32_2, math2f<std::hypot>);
-    defineEnvFunc(linker, "maxf", f32_2, math2f<maxf_impl>);
-    defineEnvFunc(linker, "minf", f32_2, math2f<minf_impl>);
-    defineEnvFunc(linker, "powf", f32_2, math2f<std::pow>);
-    defineEnvFunc(linker, "remainderf", f32_2, math2f<std::remainder>);
+    defineEnvFunc(linker, "atan2f", f32_2, math2f_atan2f);
+    defineEnvFunc(linker, "copysignf", f32_2, math2f_copysignf);
+    defineEnvFunc(linker, "fmaxf", f32_2, math2f_fmaxf);
+    defineEnvFunc(linker, "fminf", f32_2, math2f_fminf);
+    defineEnvFunc(linker, "fmodf", f32_2, math2f_fmodf);
+    defineEnvFunc(linker, "hypotf", f32_2, math2f_hypotf);
+    defineEnvFunc(linker, "maxf", f32_2, math2f_fmaxf);
+    defineEnvFunc(linker, "minf", f32_2, math2f_fminf);
+    defineEnvFunc(linker, "powf", f32_2, math2f_powf);
+    defineEnvFunc(linker, "remainderf", f32_2, math2f_remainderf);
 
-    defineEnvFunc(linker, "acos", f64_1, math1d<std::acos>);
-    defineEnvFunc(linker, "asin", f64_1, math1d<std::asin>);
-    defineEnvFunc(linker, "atan", f64_1, math1d<std::atan>);
-    defineEnvFunc(linker, "acosh", f64_1, math1d<std::acosh>);
-    defineEnvFunc(linker, "asinh", f64_1, math1d<std::asinh>);
-    defineEnvFunc(linker, "atanh", f64_1, math1d<std::atanh>);
-    defineEnvFunc(linker, "cbrt", f64_1, math1d<std::cbrt>);
-    defineEnvFunc(linker, "ceil", f64_1, math1d<std::ceil>);
-    defineEnvFunc(linker, "cos", f64_1, math1d<std::cos>);
-    defineEnvFunc(linker, "cosh", f64_1, math1d<std::cosh>);
-    defineEnvFunc(linker, "exp", f64_1, math1d<std::exp>);
-    defineEnvFunc(linker, "exp2", f64_1, math1d<std::exp2>);
-    defineEnvFunc(linker, "exp10", f64_1, math1d<exp10d_impl>);
-    defineEnvFunc(linker, "fabs", f64_1, math1d<std::fabs>);
-    defineEnvFunc(linker, "floor", f64_1, math1d<std::floor>);
-    defineEnvFunc(linker, "log", f64_1, math1d<std::log>);
-    defineEnvFunc(linker, "log10", f64_1, math1d<std::log10>);
-    defineEnvFunc(linker, "log2", f64_1, math1d<std::log2>);
-    defineEnvFunc(linker, "rint", f64_1, math1d<std::rint>);
-    defineEnvFunc(linker, "round", f64_1, math1d<std::round>);
-    defineEnvFunc(linker, "sin", f64_1, math1d<std::sin>);
-    defineEnvFunc(linker, "sinh", f64_1, math1d<std::sinh>);
-    defineEnvFunc(linker, "sqrt", f64_1, math1d<std::sqrt>);
-    defineEnvFunc(linker, "tan", f64_1, math1d<std::tan>);
-    defineEnvFunc(linker, "tanh", f64_1, math1d<std::tanh>);
-    defineEnvFunc(linker, "trunc", f64_1, math1d<std::trunc>);
+    defineEnvFunc(linker, "acos", f64_1, math1d_acos);
+    defineEnvFunc(linker, "asin", f64_1, math1d_asin);
+    defineEnvFunc(linker, "atan", f64_1, math1d_atan);
+    defineEnvFunc(linker, "acosh", f64_1, math1d_acosh);
+    defineEnvFunc(linker, "asinh", f64_1, math1d_asinh);
+    defineEnvFunc(linker, "atanh", f64_1, math1d_atanh);
+    defineEnvFunc(linker, "cbrt", f64_1, math1d_cbrt);
+    defineEnvFunc(linker, "ceil", f64_1, math1d_ceil);
+    defineEnvFunc(linker, "cos", f64_1, math1d_cos);
+    defineEnvFunc(linker, "cosh", f64_1, math1d_cosh);
+    defineEnvFunc(linker, "exp", f64_1, math1d_exp);
+    defineEnvFunc(linker, "exp2", f64_1, math1d_exp2);
+    defineEnvFunc(linker, "exp10", f64_1, math1d_exp10);
+    defineEnvFunc(linker, "fabs", f64_1, math1d_fabs);
+    defineEnvFunc(linker, "floor", f64_1, math1d_floor);
+    defineEnvFunc(linker, "log", f64_1, math1d_log);
+    defineEnvFunc(linker, "log10", f64_1, math1d_log10);
+    defineEnvFunc(linker, "log2", f64_1, math1d_log2);
+    defineEnvFunc(linker, "rint", f64_1, math1d_rint);
+    defineEnvFunc(linker, "round", f64_1, math1d_round);
+    defineEnvFunc(linker, "sin", f64_1, math1d_sin);
+    defineEnvFunc(linker, "sinh", f64_1, math1d_sinh);
+    defineEnvFunc(linker, "sqrt", f64_1, math1d_sqrt);
+    defineEnvFunc(linker, "tan", f64_1, math1d_tan);
+    defineEnvFunc(linker, "tanh", f64_1, math1d_tanh);
+    defineEnvFunc(linker, "trunc", f64_1, math1d_trunc);
 
-    defineEnvFunc(linker, "atan2", f64_2, math2d<std::atan2>);
-    defineEnvFunc(linker, "copysign", f64_2, math2d<std::copysign>);
-    defineEnvFunc(linker, "fmax", f64_2, math2d<maxd_impl>);
-    defineEnvFunc(linker, "fmin", f64_2, math2d<mind_impl>);
-    defineEnvFunc(linker, "fmod", f64_2, math2d<std::fmod>);
-    defineEnvFunc(linker, "hypot", f64_2, math2d<std::hypot>);
-    defineEnvFunc(linker, "max", f64_2, math2d<maxd_impl>);
-    defineEnvFunc(linker, "min", f64_2, math2d<mind_impl>);
-    defineEnvFunc(linker, "pow", f64_2, math2d<std::pow>);
-    defineEnvFunc(linker, "remainder", f64_2, math2d<std::remainder>);
+    defineEnvFunc(linker, "atan2", f64_2, math2d_atan2);
+    defineEnvFunc(linker, "copysign", f64_2, math2d_copysign);
+    defineEnvFunc(linker, "fmax", f64_2, math2d_fmax);
+    defineEnvFunc(linker, "fmin", f64_2, math2d_fmin);
+    defineEnvFunc(linker, "fmod", f64_2, math2d_fmod);
+    defineEnvFunc(linker, "hypot", f64_2, math2d_hypot);
+    defineEnvFunc(linker, "max", f64_2, math2d_fmax);
+    defineEnvFunc(linker, "min", f64_2, math2d_fmin);
+    defineEnvFunc(linker, "pow", f64_2, math2d_pow);
+    defineEnvFunc(linker, "remainder", f64_2, math2d_remainder);
 
     defineEnvFunc(linker, "abs", i32_1, math1i_abs);
 

@@ -1,12 +1,24 @@
 import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
-import {verifyDspDraft, shutdownSandbox} from '../server/music-plugin/verify-dsp.mjs';
+import {verifyDspDraft, shutdownSandbox, hasNativeVerifierBinary} from '../server/music-plugin/verify-dsp.mjs';
+
+const requireNative = process.env.SG_REQUIRE_NATIVE_TESTS === '1';
+const nativeSkip = !requireNative && !hasNativeVerifierBinary()
+  ? 'ShallowGrooveEngine native binary not built yet (set SG_REQUIRE_NATIVE_TESTS=1 to fail)'
+  : false;
 
 after(async () => {
   await shutdownSandbox();
 });
 
-test('verifyDspDraft verifies a valid low-pass filter and detects negative spectral centroid shift', async () => {
+test('verifyDspDraft rejects empty or oversized source without invoking native engine', async () => {
+  const empty = await verifyDspDraft('   ', {mode: 'effect', throwOnFail: false});
+  assert.equal(empty.ok, false);
+  assert.equal(empty.stage, 'input');
+  assert.equal(empty.reason, 'invalid_source');
+});
+
+test('verifyDspDraft verifies a valid low-pass filter and detects negative spectral centroid shift', {skip: nativeSkip}, async () => {
   const lpf = `
 declare name "Warm LPF";
 import("stdfaust.lib");
@@ -20,7 +32,7 @@ process = fi.lowpass(2, cut), fi.lowpass(2, cut);
   assert.ok(res.parameters.some((p: {label: string}) => p.label === 'Cutoff'));
 });
 
-test('verifyDspDraft verifies a stereo delay and detects increased tail energy and stereo width', async () => {
+test('verifyDspDraft verifies a stereo delay and detects increased tail energy and stereo width', {skip: nativeSkip}, async () => {
   const delay = `
 declare name "PingPong Delay";
 import("stdfaust.lib");
@@ -34,7 +46,7 @@ process = par(i, 2, _) : (\\(l, r).(l + 0.55 * dl(l), r + 0.55 * dr(r)));
   assert.ok(res.telemetry.stereoDiffRatio > 0.1, `expected stereo difference, got ${res.telemetry.stereoDiffRatio}`);
 });
 
-test('verifyDspDraft verifies a polyphonic synth instrument in auto mode', async () => {
+test('verifyDspDraft verifies a polyphonic synth instrument in auto mode', {skip: nativeSkip}, async () => {
   const synth = `
 declare name "Simple Saw";
 import("stdfaust.lib");
@@ -50,13 +62,13 @@ process = os.sawtooth(freq) * env * gain * 0.3 <: _, _;
   assert.ok(res.telemetry.rmsDbFS > -40);
 });
 
-test('verifyDspDraft rejects syntax errors at compile stage', async () => {
+test('verifyDspDraft rejects syntax errors at compile stage', {skip: nativeSkip}, async () => {
   const res = await verifyDspDraft('process = ;', {mode: 'effect', throwOnFail: false});
   assert.equal(res.ok, false);
   assert.equal(res.stage, 'compile');
 });
 
-test('verifyDspDraft rejects silent, severely clipping, and unguarded compressor overshoot effects', async () => {
+test('verifyDspDraft rejects silent, severely clipping, and unguarded compressor overshoot effects', {skip: nativeSkip}, async () => {
   const silent = await verifyDspDraft('process = _, _ : *(0), *(0);', {mode: 'effect', throwOnFail: false});
   assert.equal(silent.ok, false);
   assert.equal(silent.stage, 'acoustic');

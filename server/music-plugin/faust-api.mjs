@@ -8,8 +8,10 @@ export function findFaustLibraryDir(env = process.env) {
   const root = resolve(import.meta.dirname, '../..');
   const candidates = [
     env.SG_FAUST_LIBRARY_DIR,
+    env.SG_TEST_NATIVE_BINARY ? resolve(env.SG_TEST_NATIVE_BINARY, '../faust') : null,
     resolve(root, '../runtime/native/faust'),
     resolve(root, 'build-native/faust'),
+    resolve(root, 'build/windows-x64-native/faust'),
     env.FAUST_ROOT ? resolve(env.FAUST_ROOT, 'share/faust') : null,
     '/opt/homebrew/share/faust',
     '/usr/local/share/faust',

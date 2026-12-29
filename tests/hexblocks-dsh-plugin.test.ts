@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Context } from '@deepseek-ai/cordis';
@@ -13,6 +14,9 @@ import { harnessOptions, prepareHarnessHome } from '../server/assistant.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const BRIDGE_SCRIPT = resolve(ROOT, '../hexblocks/frontend/bridge/serial_bridge.py');
+const siblingBridgeSkip = process.env.SG_REQUIRE_EXTERNAL_HEXBLOCKS !== '1' && !existsSync(BRIDGE_SCRIPT)
+  ? 'Sibling ../hexblocks simulator bridge not present in CI (set SG_REQUIRE_EXTERNAL_HEXBLOCKS=1 to require)'
+  : false;
 
 function resolvePython(): string {
   const candidates = [
@@ -70,7 +74,65 @@ async function spawnSimDaemon(t: test.TestContext): Promise<{ url: string }> {
   return { url: `http://127.0.0.1:${ready.port}` };
 }
 
-test('shallowgroove-music-tools directly consumes ctx.hexblocks via Cordis injection', async t => {
+test('shallowgroove-music-tools binds ctx.hexblocks via Cordis injection against a loopback daemon', async t => {
+  const server = http.createServer((req, res) => {
+    if (req.url?.startsWith('/api/health')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, mode: 'sim' }));
+      return;
+    }
+    if (req.url?.startsWith('/api/snapshot')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        mode: 'sim',
+        transport: { connected: true, kind: 'sim' },
+        scopes: ['read', 'actuate', 'program'],
+        sources: [],
+        modules: [{ uid: 'ABCD1234', id: 'knob-1', name: 'Demo Knob', type: 'knob', sensors: {} }],
+        eca: { running: false, rules: [] },
+        osc: [],
+      }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', () => r()));
+  t.after(() => new Promise<void>(r => server.close(() => r())));
+  const addr = server.address() as { port: number };
+
+  const registered = new Map<string, any>();
+  const ctx = new Context();
+  ctx.reflect.provide('tools', {
+    register(tool: any) {
+      registered.set(tool.name, tool);
+      return () => { registered.delete(tool.name); };
+    },
+  });
+
+  await ctx.plugin(musicPlugin as any).await();
+  assert.ok(registered.has('inspect_workspace'));
+  assert.equal(registered.has('inspect_hexblocks_ecosystem'), false);
+
+  await ctx.plugin(HexblocksService as any, {
+    daemonUrl: `http://127.0.0.1:${addr.port}`,
+    autoSpawn: false,
+    scopes: ['read', 'actuate', 'program'],
+  }).await();
+
+  for (let i = 0; i < 20 && !registered.has('inspect_hexblocks_ecosystem'); i++) {
+    await new Promise(r => setTimeout(r, 25));
+  }
+  assert.ok(registered.has('inspect_hexblocks_ecosystem'));
+  const data = JSON.parse(await registered.get('inspect_hexblocks_ecosystem').execute({ windowMs: 2000 }, {}));
+  assert.equal(data.via, 'cordis:ctx.hexblocks');
+  assert.equal(data.mode, 'sim');
+  assert.equal(data.moduleCount, 1);
+
+  await ctx.fiber.dispose();
+});
+
+test('shallowgroove-music-tools directly consumes ctx.hexblocks via Cordis injection', { skip: siblingBridgeSkip }, async t => {
   assert.ok(existsSync(BRIDGE_SCRIPT), `Expected sibling HexBlocks bridge at ${BRIDGE_SCRIPT}`);
   const daemon = await spawnSimDaemon(t);
 
@@ -132,7 +194,7 @@ test('prepareHarnessHome disables HexBlocks plugins in VST FX mode', async t => 
   assert.match(patchText, /id: hexblocks-skills\s+disabled: true/);
 });
 
-test('ShallowGroove DSH 0.3.0-rc.4 harness boots cleanly with music-tools + HexBlocks plugin bundle', async t => {
+test('ShallowGroove DSH 0.3.0-rc.4 harness boots cleanly with music-tools + HexBlocks plugin bundle', { skip: siblingBridgeSkip }, async t => {
   assert.ok(existsSync(BRIDGE_SCRIPT));
   const daemon = await spawnSimDaemon(t);
   const dataDir = await mkdtemp(join(tmpdir(), 'sg-dsh-hex-'));

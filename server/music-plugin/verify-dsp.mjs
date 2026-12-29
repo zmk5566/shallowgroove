@@ -10,11 +10,27 @@ const TAIL_START = Math.round(SAMPLE_RATE * 0.36);
 const MAX_CODE_BYTES = 60000;
 const EPS = 1e-12;
 
-function resolveBinary() {
+export function resolveVerifierBinary() {
   const root = resolve(import.meta.dirname, '../..');
   const name = nativeAudio.engineName();
-  const packaged = resolve(root, '../runtime/native', name);
-  return existsSync(packaged) ? packaged : resolve(root, 'build-native', name);
+  const candidates = [
+    process.env.SG_TEST_NATIVE_BINARY,
+    resolve(root, '../runtime/native', name),
+    resolve(root, 'build-native', name),
+    resolve(root, 'build/windows-x64-native', name),
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return resolve(root, 'build-native', name);
+}
+
+export function hasNativeVerifierBinary() {
+  return nativeAudio.createNativeAudio({binary: resolveVerifierBinary()}).status().available;
+}
+
+function resolveBinary() {
+  return resolveVerifierBinary();
 }
 
 // Deterministic broadband + multi-harmonic centered stereo probe for FX telemetry.

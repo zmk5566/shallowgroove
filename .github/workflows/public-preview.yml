@@ -1,15 +1,37 @@
-name: Public preview packages
+name: Release packages
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish artifacts to GitHub Release matching v<package.json version>'
+        type: boolean
+        default: false
   push:
-    branches: ['release/*-pre.*']
+    tags: ['v*']
 permissions:
   contents: read
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify release metadata and self-contained dependencies
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            node scripts/check-release-ready.mjs --tag "$GITHUB_REF_NAME"
+          else
+            node scripts/check-release-ready.mjs
+          fi
+
   native-windows:
+    needs: preflight
     uses: ./.github/workflows/windows-native.yml
+
   package:
-    needs: native-windows
+    needs: [preflight, native-windows]
     runs-on: ${{ matrix.target == 'Windows-x64' && 'windows-2022' || 'macos-15' }}
     defaults:
       run:
@@ -23,9 +45,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: npm
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Install Faust (macOS)
+        if: matrix.target == 'macOS-arm64'
+        run: |
+          test "$(uname -m)" = arm64
+          brew install faust
       - name: Prepare in-repo HexConnect (macOS)
         if: matrix.target == 'macOS-arm64'
         run: |
@@ -46,16 +74,35 @@ jobs:
           name: windows-x64-native
           path: build/windows-x64-native
       - run: npm ci --no-audit --no-fund
-      - run: npm test && npm run build
-      - name: Package macOS
+      - run: npm run check:release
+      - name: Test and build (macOS)
+        if: matrix.target == 'macOS-arm64'
+        env:
+          SG_REQUIRE_FAUST_TESTS: '1'
+        run: |
+          node --test desktop/runtime-dependencies.test.mjs
+          npm test && npm run build
+      - name: Test and build (Windows)
+        if: matrix.target == 'Windows-x64'
+        env:
+          SG_REQUIRE_NATIVE_TESTS: '1'
+          SG_REQUIRE_FAUST_TESTS: '1'
+        run: |
+          export SG_TEST_NATIVE_BINARY="$(cygpath -w "$PWD/build/windows-x64-native/ShallowGrooveEngine.exe")"
+          export SG_FAUST_LIBRARY_DIR="$(cygpath -w "$PWD/build/windows-x64-native/faust")"
+          node --test desktop/runtime-dependencies.test.mjs
+          npm test && npm run build
+      - name: Package macOS and verify native DSP sandbox
         if: matrix.target == 'macOS-arm64'
         run: |
-          test "$(uname -m)" = arm64
-          brew install faust
           node desktop/package.mjs
           unzip -tq release/public/*-macOS-arm64.zip
+          SG_REQUIRE_NATIVE_TESTS=1 SG_REQUIRE_FAUST_TESTS=1 node --experimental-strip-types --test tests/verify-dsp.test.ts tests/faust-api.test.ts
+          node --test --test-name-pattern="native WAV" desktop/export-audio.test.cjs
       - name: Package Windows installer and ZIP
         if: matrix.target == 'Windows-x64'
+        env:
+          SG_EXPECT_WASMTIME: '1'
         run: |
           export SG_WINDOWS_NATIVE_RUNTIME="$(cygpath -w "$PWD/build/windows-x64-native")"
           npm run package:win
@@ -86,8 +133,9 @@ jobs:
             release/public/installer/*.exe
           compression-level: 0
           if-no-files-found: error
+
   publish:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish)
     needs: package
     runs-on: ubuntu-latest
     permissions:
@@ -99,15 +147,31 @@ jobs:
           pattern: public-*
           path: packages
           merge-multiple: true
-      - name: Publish tagged preview
+      - name: Publish GitHub release (idempotent)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(node -p "require('./package.json').version")
           tag="v$version"
-          test "$GITHUB_REF_NAME" = "release/$version"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            test "$GITHUB_REF_NAME" = "$tag"
+          fi
           git fetch --no-tags origin "refs/tags/$tag:refs/tags/$tag"
           test "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA"
-          files=("packages/ShallowGroove-$tag-macOS-arm64.zip" "packages/ShallowGroove-$tag-Windows-x64.zip" "packages/installer/ShallowGroove-Setup-$version.exe")
+          files=(
+            "packages/ShallowGroove-$tag-macOS-arm64.zip"
+            "packages/ShallowGroove-$tag-Windows-x64.zip"
+            "packages/installer/ShallowGroove-Setup-$version.exe"
+          )
           for asset in "${files[@]}"; do test -s "$asset"; done
-          gh release create "$tag" "${files[@]}" --verify-tag --prerelease --latest=false --title "ShallowGroove $tag" --notes "Self-contained Hexblocks Connect with self-describing channels, multi-BLE connections, unified ingress/egress, and Performance view."
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber
+          else
+            flags=(--verify-tag --title "ShallowGroove $tag" --generate-notes)
+            if [[ "$version" == *-* ]]; then
+              flags+=(--prerelease --latest=false)
+            else
+              flags+=(--latest)
+            fi
+            gh release create "$tag" "${files[@]}" "${flags[@]}"
+          fi

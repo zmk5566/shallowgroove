@@ -52,7 +52,10 @@ export async function prepareNative(destination,platform){
   const env={...process.env};
   if(platform==='win32'){
    const key=Object.keys(env).find(k=>k.toUpperCase()==='PATH')??'Path';
-   env[key]=[build,...(env.FAUST_ROOT?[join(env.FAUST_ROOT,'lib')]:[]),env[key]].join(delimiter);
+   const extra=[build];
+   if(env.FAUST_ROOT)extra.push(join(env.FAUST_ROOT,'lib'));
+   extra.push(join(build,'_deps','wasmtime_c_api-src','lib'),join(build,'_deps','wasmtime','lib'));
+   env[key]=[...extra,env[key]].join(delimiter);
   }
   run('cmake',['--build',build,'--config','Release','--target','ShallowGrooveEngine','ShallowGrooveFX_VST3','ShallowGrooveRack_VST3','--parallel','3'],{env});
   run('cmake',['--install',build,'--config','Release','--component','Engine','--prefix',destination]);
@@ -63,7 +66,9 @@ export async function prepareNative(destination,platform){
  await access(join(destination,'faust','stdfaust.lib'));
  if(platform==='win32'){
   await verifyWindows(binary);
-  for(const name of ['faust.dll','msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll'])
+  const requiredDlls=['faust.dll','msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll'];
+  if(process.env.SG_EXPECT_WASMTIME==='1')requiredDlls.push('wasmtime.dll');
+  for(const name of requiredDlls)
    await access(join(destination,name));
  }
  if(platform===process.platform){

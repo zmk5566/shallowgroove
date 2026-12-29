@@ -1,9 +1,36 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {lookupFaustApi, loadFaustApiIndex} from '../server/music-plugin/faust-api.mjs';
+import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {lookupFaustApi, loadFaustApiIndex, findFaustLibraryDir} from '../server/music-plugin/faust-api.mjs';
 import {buildMusicTools, allowsMusicCommand} from '../server/music-plugin/index.mjs';
 
-test('loadFaustApiIndex discovers stdfaust.lib namespaces and parses functions', () => {
+const requireFaust = process.env.SG_REQUIRE_FAUST_TESTS === '1';
+const faustSkip = !requireFaust && !findFaustLibraryDir()
+  ? 'Local stdfaust.lib not installed (set SG_REQUIRE_FAUST_TESTS=1 to fail)'
+  : false;
+
+test('lookupFaustApi parses and ranks signatures from any stdfaust.lib directory', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'sg-faust-lib-'));
+  t.after(() => rm(dir, {recursive: true, force: true}));
+  await writeFile(join(dir, 'stdfaust.lib'), 'fi = library("filters.lib");\n');
+  await writeFile(join(dir, 'filters.lib'), [
+    '//-------`(fi.)resonlp`-------',
+    '// Second-order resonant lowpass filter.',
+    '// #### Usage',
+    '// ```',
+    '// _ : resonlp(fc, Q, gain) : _',
+    '// ```',
+    '//----------------',
+  ].join('\n'));
+  const res = lookupFaustApi({query: 'resonlp', limit: 2}, {SG_FAUST_LIBRARY_DIR: dir});
+  assert.equal(res.available, true);
+  assert.equal(res.matches[0].symbol, 'fi.resonlp');
+  assert.match(res.matches[0].usage, /resonlp\(fc,\s*Q,\s*gain\)/);
+});
+
+test('loadFaustApiIndex discovers stdfaust.lib namespaces and parses functions', {skip: faustSkip}, () => {
   const idx = loadFaustApiIndex();
   assert.ok(idx.dir, 'expected local stdfaust.lib directory');
   assert.equal(idx.namespaces.fi, 'filters.lib');
@@ -12,7 +39,7 @@ test('loadFaustApiIndex discovers stdfaust.lib namespaces and parses functions',
   assert.ok(idx.entries.length > 400, `expected >400 indexed Faust API entries, got ${idx.entries.length}`);
 });
 
-test('lookupFaustApi resolves exact signatures for frequently hallucinated Faust functions', () => {
+test('lookupFaustApi resolves exact signatures for frequently hallucinated Faust functions', {skip: faustSkip}, () => {
   const bp = lookupFaustApi({query: 'fi.bandpass', limit: 3});
   assert.equal(bp.available, true);
   assert.equal(bp.matches[0].symbol, 'fi.bandpass');
@@ -44,6 +71,10 @@ test('lookup_faust_api is exposed in both studio and VST3 FX modes and executes 
   assert.ok(tool);
   const raw = await tool.execute({query: 'fi.resonlp', limit: 2}, {});
   const parsed = JSON.parse(raw);
-  assert.equal(parsed.available, true);
-  assert.equal(parsed.matches[0].symbol, 'fi.resonlp');
+  if (findFaustLibraryDir()) {
+    assert.equal(parsed.available, true);
+    assert.equal(parsed.matches[0].symbol, 'fi.resonlp');
+  } else {
+    assert.equal(parsed.available, false);
+  }
 });

@@ -1,0 +1,50 @@
+name: CI
+on:
+  push:
+    branches: ['main', 'feat/**', 'fix/**', 'release/**']
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install Node dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Release preflight & dependency hygiene
+        run: npm run check:release
+      - name: Run JS/TS unit tests
+        run: npm test
+      - name: Run desktop unit tests
+        run: |
+          node --test \
+            desktop/runtime-dependencies.test.mjs \
+            desktop/native-audio.test.cjs \
+            desktop/native-output.test.cjs \
+            desktop/projects.test.cjs \
+            desktop/project-versions.test.cjs \
+            desktop/credentials.test.mjs \
+            desktop/locale.test.cjs \
+            desktop/osc.test.cjs \
+            desktop/fx-service.test.cjs \
+            desktop/install-plugins.test.cjs \
+            desktop/export-audio.test.cjs
+      - name: Type-check and build frontend
+        run: npm run build
+      - name: Test bundled HexConnect
+        run: |
+          python3 -m venv hexconnect/.venv
+          hexconnect/.venv/bin/python -m pip install --no-cache-dir --disable-pip-version-check -r hexconnect/requirements.txt
+          (cd hexconnect && .venv/bin/python -m unittest discover -s tests -v)
+          node --test hexconnect/tests/i18n.test.mjs

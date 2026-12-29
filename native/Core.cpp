@@ -474,7 +474,7 @@ struct Graph {
         if(instrument)for(int i=0;i<voiceLimit;++i){auto& v=voices[i];v.note=-1;*v.gate=0;v.dsp->instanceClear();}
         for(auto& effect:effects)effect->dsp->instanceClear();
     }
-    void compute(float* left,float* right,int count,float gain,float pan,const float* inputL,const float* inputR,Probes* probes) {
+    void compute(float* left,float* right,int count,float gain,float pan,const float* inputL,const float* inputR,Probes* probes,bool allowSleep=true) {
         bool woke=false;
         for(auto& c:controls)if(c->sync())woke=true;
         for(auto& effect:effects){
@@ -521,9 +521,11 @@ struct Graph {
         if(probes && instrument)probes->observe("instrument",in[0],in[1],count,rate,nullptr,nullptr,
             timeInstrument?std::chrono::duration<double>(Probes::Clock::now()-started).count():0);
 
-        // Silent-track FX auto-sleep: skip FX chain when track & FX tails have stayed below -120 dBFS for >= 0.5s.
-        const int sleepAfterFrames=std::max(1,rate/2);
-        if(!probes && !woke && idleFrames>=sleepAfterFrames){
+        // Silent-track FX auto-sleep: skip FX chain during real-time playback only after 4s of
+        // silence below -120 dBFS (so multi-second delays never freeze mid-echo). Never sleep
+        // during offline WAV export, which must flush arbitrarily long tails cleanly.
+        const int sleepAfterFrames=std::max(1,rate*4);
+        if(allowSleep && !probes && !woke && idleFrames>=sleepAfterFrames){
             std::fill_n(left,count,0.f);
             std::fill_n(right,count,0.f);
             return;
@@ -603,6 +605,7 @@ struct Core::Impl {
     std::atomic<RackState*> current{nullptr};
     std::array<std::atomic<RackState*>,2> pins{};
     std::atomic<bool> panic{false};
+    std::atomic<bool> offlineBlock{false};
     std::array<std::array<uint8_t,128>,16> held{};
     std::array<bool,16> pedals{};
     Buffer outgoing{},fadeInput{};
@@ -723,6 +726,7 @@ void Core::setMix(float gain,float pan) noexcept {
     }
 }
 void Core::prepareOfflineBlock() {
+    impl->offlineBlock.store(true,std::memory_order_relaxed);
     std::lock_guard lock(impl->controlMutex);
     for(const auto& rack:impl->owned)rack->recycle();
 }
@@ -753,6 +757,7 @@ void Core::render(float* left,float* right,int frames,std::span<const Midi> midi
     Graph* old=previous?previous->graph():nullptr;
     if(graph && state.needChase){state.chase(*graph,old);state.needChase=false;}
     if(!graph)state.needChase=true;
+    const bool allowSleep=!state.offlineBlock.exchange(false,std::memory_order_relaxed);
     auto* probes=state.probes.active()?&state.probes:nullptr;
     size_t m=0,p=0;
     const auto gainId=parameterId("mixer","gain"),panId=parameterId("mixer","pan");
@@ -779,12 +784,12 @@ void Core::render(float* left,float* right,int frames,std::span<const Midi> midi
             std::copy_n(sourceL,end-pos,state.fadeInput[0].data());sourceL=state.fadeInput[0].data();
             std::copy_n(sourceR,end-pos,state.fadeInput[1].data());sourceR=state.fadeInput[1].data();
         }
-        if(graph)graph->compute(left+pos,right+pos,end-pos,state.lastGain,state.lastPan,sourceL,sourceR,probes);
+        if(graph)graph->compute(left+pos,right+pos,end-pos,state.lastGain,state.lastPan,sourceL,sourceR,probes,allowSleep);
         else{std::fill(left+pos,left+end,0.f);std::fill(right+pos,right+end,0.f);}
         if(state.fade){
             const int n=std::min(end-pos,state.fade);
             auto* l=state.outgoing[0].data();auto* r=state.outgoing[1].data();
-            if(old)old->compute(l,r,n,state.outGain,state.outPan,sourceL,sourceR,nullptr);
+            if(old)old->compute(l,r,n,state.outGain,state.outPan,sourceL,sourceR,nullptr,allowSleep);
             else{std::fill_n(l,n,0.f);std::fill_n(r,n,0.f);}
             for(int i=0;i<n;++i,--state.fade){
                 const float oldWeight=static_cast<float>(state.fade)/state.fadeLength;

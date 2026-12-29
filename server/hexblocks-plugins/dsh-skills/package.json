@@ -1,0 +1,24 @@
+{
+  "name": "@hexblocks/dsh-skills",
+  "version": "0.1.0",
+  "description": "Bundled on-demand domain skills for HexBlocks ECA v4 authoring, hardware catalog, DIY $D devices, and cross-ecosystem orchestration.",
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["lib", "skills", "README.md"],
+  "engines": {
+    "dsh": ">=0.3.0-rc.1",
+    "node": "^24.22.3 || >=26.13.1"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.2.1",
+    "@deepseek-ai/dsh-skill": "0.3.0-rc.4"
+  }
+}
