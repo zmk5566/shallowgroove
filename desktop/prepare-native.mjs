@@ -70,6 +70,10 @@ export async function prepareNative(destination,platform){
   if(process.env.SG_EXPECT_WASMTIME==='1')requiredDlls.push('wasmtime.dll');
   for(const name of requiredDlls)
    await access(join(destination,name));
+  for(const forbidden of ['ntdll.dll','kernel32.dll','combase.dll','ole32.dll']){
+   const present=await access(join(destination,forbidden)).then(()=>true,()=>false);
+   if(present)throw Error(`Refusing to bundle Windows system DLL: ${forbidden}`);
+  }
  }
  if(platform===process.platform){
   run(process.execPath,[join(root,'native','cli-test.mjs'),binary],{

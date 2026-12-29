@@ -14,20 +14,30 @@ find_path(FAUST_INCLUDE_DIR faust/dsp/interpreter-dsp.h HINTS "$ENV{FAUST_ROOT}/
 find_library(FAUST_LIBRARY NAMES faust HINTS "$ENV{FAUST_ROOT}/lib" /opt/homebrew/opt/faust/lib REQUIRED)
 find_path(FAUST_STDLIB_DIR stdfaust.lib HINTS "$ENV{FAUST_ROOT}/share/faust" /opt/homebrew/opt/faust/share/faust REQUIRED)
 
-include(CheckCXXSourceCompiles)
-set(CMAKE_REQUIRED_INCLUDES "${FAUST_INCLUDE_DIR}")
-set(CMAKE_REQUIRED_LIBRARIES "${FAUST_LIBRARY}")
-check_cxx_source_compiles("
-#include <faust/dsp/llvm-dsp.h>
-#include <string>
-int main() {
-  std::string err;
-  auto* f = createDSPFactoryFromString(\"p\", \"process=_;\", 0, nullptr, \"\", err, 0);
-  if (f) deleteDSPFactory(f);
-  return 0;
-}" SG_HAS_LLVM_JIT)
-unset(CMAKE_REQUIRED_INCLUDES)
-unset(CMAKE_REQUIRED_LIBRARIES)
+# Prebuilt Windows faust.dll LLVM MCJIT suffers from x64 ASLR/small-code-model
+# crashes on compute(); Windows uses Wasmtime Cranelift JIT + interpreter instead.
+if(WIN32)
+ option(SG_ENABLE_LLVM_JIT "Enable Faust LLVM native JIT backend" OFF)
+else()
+ option(SG_ENABLE_LLVM_JIT "Enable Faust LLVM native JIT backend" ON)
+endif()
+set(SG_HAS_LLVM_JIT 0)
+if(SG_ENABLE_LLVM_JIT)
+ include(CheckCXXSourceCompiles)
+ set(CMAKE_REQUIRED_INCLUDES "${FAUST_INCLUDE_DIR}")
+ set(CMAKE_REQUIRED_LIBRARIES "${FAUST_LIBRARY}")
+ check_cxx_source_compiles("
+ #include <faust/dsp/llvm-dsp.h>
+ #include <string>
+ int main() {
+   std::string err;
+   auto* f = createDSPFactoryFromString(\"p\", \"process=_;\", 0, nullptr, \"\", err, 0);
+   if (f) deleteDSPFactory(f);
+   return 0;
+ }" SG_HAS_LLVM_JIT)
+ unset(CMAKE_REQUIRED_INCLUDES)
+ unset(CMAKE_REQUIRED_LIBRARIES)
+endif()
 
 option(SG_ENABLE_WASMTIME "Enable Wasmtime Cranelift WASM JIT backend" ON)
 set(SG_WASMTIME_DIR "" CACHE PATH "Path to unpacked wasmtime C API directory")
@@ -174,9 +184,25 @@ if(WIN32)
  install(TARGETS ShallowGrooveEngine RUNTIME_DEPENDENCY_SET EngineDLLs RUNTIME DESTINATION . COMPONENT Engine)
  install(RUNTIME_DEPENDENCY_SET EngineDLLs
   DIRECTORIES ${_engine_dll_dirs}
-  # Windows may reference its optional Application Guard component from system DLLs.
-  PRE_EXCLUDE_REGEXES "^[Aa][Pp][Ii]-" "^[Ee][Xx][Tt]-" "^[Hh]vsi[Ff]ile[Tt]rust[.]dll$"
-  POST_EXCLUDE_REGEXES "/[Ss][Yy][Ss][Tt][Ee][Mm]32/"
+  # Exclude Windows API sets and OS system DLLs (never bundle ntdll/kernel32/combase/etc.).
+  PRE_EXCLUDE_REGEXES
+   "^[Aa][Pp][Ii]-"
+   "^[Ee][Xx][Tt]-"
+   "^[Hh]vsi[Ff]ile[Tt]rust[.]dll$"
+   "^[Kk][Ee][Rr][Nn][Ee][Ll](32|[Bb][Aa][Ss][Ee])[.][Dd][Ll][Ll]$"
+   "^[Nn][Tt][Dd][Ll][Ll][.][Dd][Ll][Ll]$"
+   "^[Cc][Oo][Mm][Bb][Aa][Ss][Ee][.][Dd][Ll][Ll]$"
+   "^[Oo][Ll][Ee](32|[Aa][Uu][Tt]32)[.][Dd][Ll][Ll]$"
+   "^[Ss][Hh][Ee][Ll][Ll]32[.][Dd][Ll][Ll]$"
+   "^[Ww][Ss]2_32[.][Dd][Ll][Ll]$"
+   "^[Uu][Ss][Ee][Rr](32|[Ee][Nn][Vv])[.][Dd][Ll][Ll]$"
+   "^[Aa][Dd][Vv][Aa][Pp][Ii]32[.][Dd][Ll][Ll]$"
+   "^[Bb][Cc][Rr][Yy][Pp][Tt].*[.][Dd][Ll][Ll]$"
+  POST_EXCLUDE_REGEXES
+   "[/\\\\][Ww][Ii][Nn][Dd][Oo][Ww][Ss][/\\\\]"
+   "[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\]"
+   "[/\\\\][Ss][Yy][Ss][Ww][Oo][Ww]64[/\\\\]"
+   "[/\\\\][Ww][Ii][Nn][Ss][Xx][Ss][/\\\\]"
   RUNTIME DESTINATION . COMPONENT Engine)
 else()
  install(TARGETS ShallowGrooveEngine RUNTIME DESTINATION . COMPONENT Engine)
