@@ -590,7 +590,7 @@ WasmFactory WasmFactory::compile(const std::string& name,
             std::string cachedJson = readFileBytes(jsonPath);
             if (!cachedJson.empty()) {
                 wasmtime_module_t* mod = nullptr;
-                auto pathStr = cwasmPath.string();
+                auto pathStr = cwasmPath.generic_string();
                 if (auto* err = wasmtime_module_deserialize_file(engine, pathStr.c_str(), &mod)) {
                     wasmtime_error_delete(err);
                 } else if (mod) {
@@ -612,10 +612,11 @@ WasmFactory WasmFactory::compile(const std::string& name,
             guard.dir = std::filesystem::temp_directory_path() /
                         ("sg-faust-wasm-" + std::to_string(++counter));
             std::filesystem::create_directories(guard.dir);
-            const std::string dirStr = guard.dir.string();
+            const std::string dirStr = guard.dir.generic_string();
+            const std::string libStr = std::filesystem::path(faustLibraryDir).generic_string();
             const char* args[] = {
                 "-lang", "wasm-ib",
-                "-I", faustLibraryDir.c_str(),
+                "-I", libStr.c_str(),
                 "-ftz", "2",
                 "-O", dirStr.c_str(),
                 "-o", "dsp.wasm"

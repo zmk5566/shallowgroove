@@ -30,7 +30,8 @@ t=hslider("Drive",1,0,4,.01);
 process=*(t),*(t);
 )dsp";
 }
-int main(int argc,char** argv) {
+int main(int argc,char** argv) try {
+    std::cout<<"[CoreTests] starting (root="<<(argc>1?argv[1]:".")<<")"<<std::endl;
     for(int ch=0;ch<16;++ch)for(int type=8;type<=14;++type){
         const bool control=type==11||type==13||type==14;
         auto idle=sg::standalone::captureMidi(uint8_t(type*16+ch),-1);
@@ -151,6 +152,7 @@ int main(int argc,char** argv) {
         require(!backends.empty(), "expected at least one DSP backend");
         for (const auto& name : backends) {
             if (name == "auto") continue;
+            std::cout << "[CoreTests] testing DSP backend: " << name << std::endl;
             sg::setDspBackend(sg::parseDspBackend(name));
             sg::Core backendCore;
             sg::Rack testRack;
@@ -188,4 +190,11 @@ int main(int argc,char** argv) {
         sg::setDspBackend(savedBackend);
     }
     std::cout<<"native core MIDI, parameter automation, bypass, hot swap, compiler validation, JIT backends and factory rack passed\n";
+    return 0;
+} catch (const std::exception& e) {
+    std::cerr << "[CoreTests] FAILED: " << e.what() << std::endl;
+    return 1;
+} catch (...) {
+    std::cerr << "[CoreTests] FAILED: unknown exception" << std::endl;
+    return 1;
 }

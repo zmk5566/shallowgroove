@@ -237,7 +237,9 @@ Factory compile(const std::string& name, const std::string& source) {
     if (!path) path = SG_FAUST_LIBRARY_DIR;
 #endif
     const auto bundled = bundledFaustLibrary();
-    const std::string directory = bundled.empty() ? (path ? path : "") : bundled.generic_string();
+    const std::string directory = bundled.empty()
+        ? (path ? std::filesystem::path(path).generic_string() : std::string{})
+        : bundled.generic_string();
     if (directory.find_first_of("\"\r\n") != std::string::npos)
         throw std::runtime_error("Invalid Faust library directory");
     auto stdlib = (std::filesystem::path(directory) / "stdfaust.lib").generic_string();
