@@ -36,40 +36,46 @@ jobs:
         env:
           SG_EXPECT_WASMTIME: '1'
         run: |
-          nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory "$env:RUNNER_TEMP/webview2" -NonInteractive
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake -S native -B build-native -G Ninja -DCMAKE_BUILD_TYPE=Release "-DJUCE_WEBVIEW2_PACKAGE_LOCATION=$env:RUNNER_TEMP/webview2"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node desktop/prepare-native.mjs build/windows-x64-native
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build build-native --config Release --target ShallowGrooveHostCheck ShallowGrooveCoreCheck --parallel 3
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          function Run-Checked([string]$Label, [scriptblock]$Block) {
+            Write-Host "=== $Label ==="
+            $captured = @()
+            & $Block 2>&1 | ForEach-Object { $captured += "$_"; Write-Host "$_" }
+            $code = $LASTEXITCODE
+            if ($code -ne 0) {
+              $tail = ($captured | Select-Object -Last 25) -join ' | '
+              Write-Host "::error title=$Label failed (exit $code)::$tail"
+              exit $code
+            }
+          }
+          Run-Checked "nuget WebView2" { nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory "$env:RUNNER_TEMP/webview2" -NonInteractive }
+          Run-Checked "cmake configure" { cmake -S native -B build-native -G Ninja -DCMAKE_BUILD_TYPE=Release "-DJUCE_WEBVIEW2_PACKAGE_LOCATION=$env:RUNNER_TEMP/webview2" }
+          Run-Checked "prepare-native" { node desktop/prepare-native.mjs build/windows-x64-native }
+          Run-Checked "cmake build checks" { cmake --build build-native --config Release --target ShallowGrooveHostCheck ShallowGrooveCoreCheck --parallel 3 }
       - name: Check staged runtime
         shell: pwsh
         run: |
+          function Run-Checked([string]$Label, [scriptblock]$Block) {
+            Write-Host "=== $Label ==="
+            $captured = @()
+            & $Block 2>&1 | ForEach-Object { $captured += "$_"; Write-Host "$_" }
+            $code = $LASTEXITCODE
+            if ($code -ne 0) {
+              $tail = ($captured | Select-Object -Last 25) -join ' | '
+              Write-Host "::error title=$Label failed (exit $code)::$tail"
+              exit $code
+            }
+          }
           Rename-Item $env:FAUST_ROOT faust-sdk-offline
           $env:SG_TEST_NATIVE_BINARY = (Resolve-Path build/windows-x64-native/ShallowGrooveEngine.exe).Path
           $env:SG_FAUST_LIBRARY_DIR = (Resolve-Path build/windows-x64-native/faust).Path
           $coreCheck = (Get-ChildItem build-native -Filter ShallowGrooveCoreCheck.exe -Recurse | Select-Object -First 1).FullName
-          Write-Host "Running CoreCheck: $coreCheck"
-          & $coreCheck .
-          if ($LASTEXITCODE -ne 0) { Write-Error "ShallowGrooveCoreCheck failed with exit code $LASTEXITCODE"; exit $LASTEXITCODE }
+          Run-Checked "ShallowGrooveCoreCheck" { & $coreCheck . }
           $hostCheck = (Get-ChildItem build-native -Filter ShallowGrooveHostCheck.exe -Recurse | Select-Object -First 1).FullName
-          Write-Host "Running HostCheck FX: $hostCheck"
-          & $hostCheck --fx "build/windows-x64-native/plug-ins/ShallowGroove FX.vst3"
-          if ($LASTEXITCODE -ne 0) { Write-Error "HostCheck FX failed with exit code $LASTEXITCODE"; exit $LASTEXITCODE }
-          Write-Host "Running HostCheck Rack: $hostCheck"
-          & $hostCheck "build/windows-x64-native/plug-ins/ShallowGroove Rack.vst3"
-          if ($LASTEXITCODE -ne 0) { Write-Error "HostCheck Rack failed with exit code $LASTEXITCODE"; exit $LASTEXITCODE }
-          Write-Host "Running metronome-test"
-          node native/metronome-test.mjs $env:SG_TEST_NATIVE_BINARY
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Write-Host "Running inspector-test"
-          node native/inspector-test.mjs $env:SG_TEST_NATIVE_BINARY
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Write-Host "Running export-audio native WAV test"
-          node --test --test-name-pattern="native WAV" desktop/export-audio.test.cjs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Run-Checked "HostCheck FX" { & $hostCheck --fx "build/windows-x64-native/plug-ins/ShallowGroove FX.vst3" }
+          Run-Checked "HostCheck Rack" { & $hostCheck "build/windows-x64-native/plug-ins/ShallowGroove Rack.vst3" }
+          Run-Checked "metronome-test" { node native/metronome-test.mjs $env:SG_TEST_NATIVE_BINARY }
+          Run-Checked "inspector-test" { node native/inspector-test.mjs $env:SG_TEST_NATIVE_BINARY }
+          Run-Checked "export-audio native WAV" { node --test --test-name-pattern="native WAV" desktop/export-audio.test.cjs }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64-native

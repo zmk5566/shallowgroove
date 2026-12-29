@@ -3,13 +3,15 @@ import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 
 const child=spawn(process.argv[2],['--headless','--sample-rate','48000'],{stdio:['pipe','pipe','inherit']});
+let exitInfo='';
+child.on('exit',(code,signal)=>{exitInfo=` (exit=${code}, signal=${signal})`;});
 const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]();
 let id=0;
 async function command(op,fields={}){
  const request={op,id:++id,...fields};
  child.stdin.write(JSON.stringify(request)+'\n');
  const {value,done}=await lines.next();
- assert.equal(done,false,'native helper closed');
+ assert.equal(done,false,`native helper closed during op=${op}${exitInfo}`);
  const result=JSON.parse(value);
  assert.equal(result.id,request.id);
  if(!result.ok)throw Error(result.error);

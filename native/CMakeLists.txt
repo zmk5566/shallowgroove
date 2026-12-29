@@ -182,29 +182,7 @@ if(WIN32)
  set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)
  set(CMAKE_INSTALL_SYSTEM_RUNTIME_COMPONENT Engine)
  include(InstallRequiredSystemLibraries)
- install(TARGETS ShallowGrooveEngine RUNTIME_DEPENDENCY_SET EngineDLLs RUNTIME DESTINATION . COMPONENT Engine)
- install(RUNTIME_DEPENDENCY_SET EngineDLLs
-  DIRECTORIES ${_engine_dll_dirs}
-  # Exclude Windows API sets and OS system DLLs (never bundle ntdll/kernel32/combase/etc.).
-  PRE_EXCLUDE_REGEXES
-   "^[Aa][Pp][Ii]-"
-   "^[Ee][Xx][Tt]-"
-   "^[Hh]vsi[Ff]ile[Tt]rust[.]dll$"
-   "^[Kk][Ee][Rr][Nn][Ee][Ll](32|[Bb][Aa][Ss][Ee])[.][Dd][Ll][Ll]$"
-   "^[Nn][Tt][Dd][Ll][Ll][.][Dd][Ll][Ll]$"
-   "^[Cc][Oo][Mm][Bb][Aa][Ss][Ee][.][Dd][Ll][Ll]$"
-   "^[Oo][Ll][Ee](32|[Aa][Uu][Tt]32)[.][Dd][Ll][Ll]$"
-   "^[Ss][Hh][Ee][Ll][Ll]32[.][Dd][Ll][Ll]$"
-   "^[Ww][Ss]2_32[.][Dd][Ll][Ll]$"
-   "^[Uu][Ss][Ee][Rr](32|[Ee][Nn][Vv])[.][Dd][Ll][Ll]$"
-   "^[Aa][Dd][Vv][Aa][Pp][Ii]32[.][Dd][Ll][Ll]$"
-   "^[Bb][Cc][Rr][Yy][Pp][Tt].*[.][Dd][Ll][Ll]$"
-  POST_EXCLUDE_REGEXES
-   "[/\\\\][Ww][Ii][Nn][Dd][Oo][Ww][Ss][/\\\\]"
-   "[/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32[/\\\\]"
-   "[/\\\\][Ss][Yy][Ss][Ww][Oo][Ww]64[/\\\\]"
-   "[/\\\\][Ww][Ii][Nn][Ss][Xx][Ss][/\\\\]"
-  RUNTIME DESTINATION . COMPONENT Engine)
+ install(TARGETS ShallowGrooveEngine RUNTIME DESTINATION . COMPONENT Engine)
 else()
  install(TARGETS ShallowGrooveEngine RUNTIME DESTINATION . COMPONENT Engine)
 endif()
