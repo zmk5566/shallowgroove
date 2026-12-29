@@ -1,7 +1,16 @@
+#if defined(_WIN32) && !defined(NOMINMAX)
+#define NOMINMAX
+#endif
 #include "WasmDsp.h"
 #include <faust/dsp/libfaust.h>
 #include <faust/gui/JSONUIDecoder.h>
 #include <wasmtime.h>
+#ifdef min
+#undef min
+#endif
+#ifdef max
+#undef max
+#endif
 
 #include <algorithm>
 #include <atomic>
