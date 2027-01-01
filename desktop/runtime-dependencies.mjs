@@ -3,7 +3,7 @@ import {resolve,dirname,join,sep} from 'node:path';
 
 const SDK_VERSION='0.3.0-rc.4';
 const roots=['@grame/faustwasm','@deepseek-ai/dsh-sdk-client','@deepseek-ai/dsh-sdk-minimal','@deepseek-ai/dsh-tools','@deepseek-ai/dsh-web','@deepseek-ai/dsh-web-search-deepseek','@deepseek-ai/dsh-tool-web','ws'];
-const optionalRoots=['@deepseek-ai/dsh-skill','@deepseek-ai/dsh-tool-skill','@hexblocks/dsh-service','@hexblocks/dsh-tools','@hexblocks/dsh-skills'];
+const optionalRoots=['@deepseek-ai/dsh-mcp-client','@deepseek-ai/dsh-skill','@deepseek-ai/dsh-tool-skill','@hexblocks/dsh-service','@hexblocks/dsh-tools','@hexblocks/dsh-skills'];
 const narrowed=new Set(['@deepseek-ai/dsh','@deepseek-ai/dsh-sdk-app']);
 const packageName=value=>value.startsWith('@')?value.split('/').slice(0,2).join('/'):value.split('/')[0];
 

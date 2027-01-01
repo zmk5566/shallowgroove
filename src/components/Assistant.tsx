@@ -1,5 +1,7 @@
 import {DeepSeekSettings} from './DeepSeekSettings';
+import {ComputeSettings} from './ComputeSettings';
 import {audioFileTypes,acceptedFiles,readAttachment,type ChatAttachment} from '../assistant/attachments';
+import {decodeAudioFile,pcm16Samples} from '../model/audio-clips';
 import {hasToolProtocolLeak,protocolFailure} from '../assistant/protocol';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -9,7 +11,7 @@ import type {MusicCommand,Selection} from '../assistant/contracts';
 import type {UndoOutcome} from '../assistant/controller';
 export interface AssistantContext {generation:string;projectId:string;selection:Selection;label:string;[key:string]:unknown}
 type Entry={id:string;role:'user'|'assistant'|'tool'|'error';text:string;context?:string;undo?:()=>Promise<UndoOutcome|void>;undone?:boolean;archived?:boolean};
-type Status={configured:boolean;model?:string;message?:string;token?:string};
+type Status={configured:boolean;model?:string;message?:string;token?:string;computeConfigured?:boolean;computeUrl?:string;computeHasToken?:boolean;computeSource?:'user'|'environment'|'none'};
 type AssistantProps={audioAttachments?:boolean;refreshContext?:(selection:Selection)=>Promise<AssistantContext>;heading:React.ReactNode;onUserGesture:()=>void;locale:Locale;context:Pick<AssistantContext,'selection'|'generation'>;getContext:(selection:Selection)=>AssistantContext;execute:(selection:Selection,command:MusicCommand,generation:string,asset?:import('../model/project').AudioAsset)=>Promise<{result:unknown;undo?:()=>Promise<UndoOutcome|void>;selection?:Selection}>};
 type Thread={scope?:string;id:string;title:string;updated:number};
 type OpenThread={scope?:string;id:string;entries:Entry[]};
@@ -119,7 +121,39 @@ function Chat({audioAttachments,refreshContext,onUserGesture,locale,context,getC
       try{
        if(controller.signal.aborted)throw Error('Cancelled');
        if(latest.current.context.generation!==generation)throw Error('Project or audio setup changed; command cancelled.');
-       const result=event.command.action==='inspect'?{result:refreshContext?await refreshContext(selected):latest.current.getContext(selected)}:await latest.current.execute(selected,event.command,generation,event.command.action==='import_audio'?files.find(f=>f.localAudio?.id===event.command.attachmentId)?.localAudio?.asset:undefined);
+       let result:{result:unknown;undo?:()=>Promise<UndoOutcome|void>;selection?:Selection};
+       if(event.command.action==='inspect'){
+        result={result:refreshContext?await refreshContext(selected):latest.current.getContext(selected)};
+       }else if(event.command.action==='upload_attached_audio'){
+        const asset=files.find(f=>f.localAudio?.id===event.command.attachmentId)?.localAudio?.asset;
+        if(!asset)throw Error('Attach the audio file to this message first.');
+        const pcm=pcm16Samples(asset),dataBytes=pcm.byteLength,totalBytes=44+dataBytes;
+        if(totalBytes>45_000_000)throw Error(`Decoded WAV size (${(totalBytes/1e6).toFixed(1)} MB) exceeds the 45 MB browser upload cap (~234s at 48 kHz stereo). Trim the excerpt before uploading.`);
+        const wav=new ArrayBuffer(totalBytes),view=new DataView(wav);
+        const wStr=(o:number,s:string)=>{for(let i=0;i<s.length;i++)view.setUint8(o+i,s.charCodeAt(i));};
+        wStr(0,'RIFF');view.setUint32(4,36+dataBytes,true);wStr(8,'WAVE');wStr(12,'fmt ');view.setUint32(16,16,true);
+        view.setUint16(20,1,true);view.setUint16(22,asset.channels,true);view.setUint32(24,asset.sampleRate,true);
+        view.setUint32(28,asset.sampleRate*asset.channels*2,true);view.setUint16(32,asset.channels*2,true);view.setUint16(34,16,true);
+        wStr(36,'data');view.setUint32(40,dataBytes,true);new Uint8Array(wav,44).set(new Uint8Array(pcm.buffer,pcm.byteOffset,dataBytes));
+        if(controller.signal.aborted)throw Error('Cancelled');
+        if(latest.current.context.generation!==generation)throw Error('Project or audio setup changed; upload cancelled.');
+        const upRes=await fetch(`/api/assistant/remote-upload?name=${encodeURIComponent(asset.name||'attached.wav')}`,{method:'POST',headers:{'Content-Type':'audio/wav','X-Shallowgroove-Token':status.token??''},body:wav,signal:controller.signal});
+        const upJson=await upRes.json();if(!upRes.ok||upJson.error)throw Error(upJson.error??`Upload HTTP ${upRes.status}`);
+        result={result:upJson};
+       }else{
+        let audioAsset=event.command.action==='import_audio'?files.find(f=>f.localAudio?.id===event.command.attachmentId)?.localAudio?.asset:undefined;
+        const remoteId=event.command.remoteArtifactId;
+        if(event.command.action==='import_audio'&&!audioAsset&&remoteId){
+         const dlRes=await fetch(`/api/assistant/remote-artifact/${encodeURIComponent(remoteId)}`,{method:'GET',headers:{'X-Shallowgroove-Token':status.token??''},signal:controller.signal});
+         if(!dlRes.ok)throw Error(`Failed to fetch remote audio artifact (${dlRes.status})`);
+         const blob=await dlRes.blob();
+         const fileName=(event.command.name?.trim()||remoteId).replace(/\.wav$/i,'')+'.wav';
+         audioAsset=await decodeAudioFile(new File([blob],fileName,{type:'audio/wav'}));
+         if(controller.signal.aborted)throw Error('Cancelled');
+         if(latest.current.context.generation!==generation)throw Error('Project or audio setup changed during audio decode; import cancelled.');
+        }
+        result=await latest.current.execute(selected,event.command,generation,audioAsset);
+       }
        if(result.selection)selected=structuredClone(result.selection);
        payload={result:result.result};const undo=result.undo;
        setEntries(s=>s.map(e=>e.id===id?{...e,context:latest.current.getContext(selected).label,text:`${event.command.action} ✓\n${JSON.stringify(result.result,null,2)}`,undo:undo?async()=>{if(latest.current.context.generation!==generation)throw Error('The project has changed.');return await undo();}:undefined}:e));
@@ -136,7 +170,7 @@ function Chat({audioAttachments,refreshContext,onUserGesture,locale,context,getC
  function suggest(text:string){setInput(text);}
  return <aside className="assistant expanded" aria-label="AI assistant" onDragOver={e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();}} onDrop={e=>{if(!e.dataTransfer.files.length)return;e.preventDefault();e.stopPropagation();if(!working&&!reading)void attach(Array.from(e.dataTransfer.files));}}><div className="assistant-body">
  {controls}
- <div className={`assistant-connection ${status.configured?'connected':''}`}><i/>{status.configured?status.model:(zh?'尚未连接模型':'Model not connected')}<DeepSeekSettings zh={zh}/><button onClick={()=>void check()} aria-label="Check assistant connection">↻</button></div>
+ <div className={`assistant-connection ${status.configured?'connected':''}`}><i/>{status.configured?status.model:(zh?'尚未连接模型':'Model not connected')}{status.computeConfigured&&<small title={status.computeUrl} style={{marginLeft:'4px',opacity:0.75}}>· MCP ✓</small>}<DeepSeekSettings zh={zh}/><ComputeSettings zh={zh}/><button onClick={()=>void check()} aria-label="Check assistant connection">↻</button></div>
  {!status.configured&&!window.shallowgrooveDesktop&&<details className="assistant-setup"><summary>{zh?'本地模型配置':'Local model setup'}</summary><p>{zh?'在项目 .env.local 中设置 DEEPSEEK_API_KEY，再重启开发服务。密钥不会进入前端。':'Set DEEPSEEK_API_KEY in .env.local and restart the dev server. Keys stay on the server.'}</p>{status.message&&<small>{status.message}</small>}</details>}
  <div className="assistant-log" ref={log} role="log" aria-label="Assistant conversation">{!entries.length&&<div className="assistant-welcome">
  <b>{zh?'从一个声音，聊到一首音乐。':'FROM A SOUND TO A PIECE OF MUSIC.'}</b>

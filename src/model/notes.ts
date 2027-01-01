@@ -1,10 +1,13 @@
 import {pairNotes,type PairedNote} from './midi-pairs.ts';
 import type {Project,MidiEvent,Note,Track} from './project';
-import {propagateClips} from './clips.ts';
+import {propagateClips,validateClips} from './clips.ts';
 import {meterMap,musicalPosition,barRange} from './meter.ts';
+import {withTempo} from './tempo.ts';
 export type NoteEdit={bar?:number;revision:string;add?:Note[];update?:({id:string}&Partial<Note>)[];remove?:string[]};
 export type NoteTranspose={revision:string;semitones:number};
 export type NoteQuery={bar?:number;summaryOnly?:boolean;startTick?:number;endTick?:number;offset?:number;limit?:number};
+export type BulkImportNote={tick?:number;end?:number;startSec?:number;endSec?:number;pitch:number;velocity?:number;[key:string]:unknown};
+export type BulkImportOptions={notes:BulkImportNote[];replace?:boolean;sourcePpqn?:number;bpm?:number};
 
 const maximumTick=1e10;
 function integer(value:unknown,min:number,max:number,name:string):number{
@@ -86,4 +89,135 @@ export function noteEditBar(project:Project,index:number,edit:NoteEdit){
  for(const n of edit.update??[])if(n.tick!==undefined)addTick(n.tick);
  if(bars.size!==1)throw Error('Local note edits must affect exactly one bar per call; inspect and edit each bar in sequence.');
  const bar=[...bars][0];if(edit.bar!==undefined&&edit.bar!==bar)throw Error('Note edit falls outside the requested bar');return bar;
+}
+
+/**
+ * Atomic, invariant-preserving multi-bar MIDI note import.
+ * - Refuses `replace: true` on tracks with linked clip references so clip libraries remain valid.
+ * - Applies optional BPM via `withTempo`, rescales ticks from `sourcePpqn` (or seconds) to project PPQN,
+ *   enforces `0 <= tick < end <= 1e10`, rejects empty sanitized batches before mutating the track,
+ *   trims same-pitch overlapping unisons against both incoming and existing retained notes,
+ *   and validates clips before returning.
+ */
+export function bulkImportNotes(project:Project,index:number,options:BulkImportOptions){
+ if(!options||!Array.isArray(options.notes)||!options.notes.length)throw Error('Provide a non-empty notes array');
+ const existingTrack=trackAt(project,index);
+ if(options.replace===true&&(existingTrack.clipRefs?.length??0)>0){
+  throw Error('Cannot replace notes on a track that has linked clip references. Create a new synth track or fork/edit the clip instead.');
+ }
+ let working=project;
+ if(options.bpm!==undefined){
+  working=withTempo(working,options.bpm);
+ }
+ const targetPpqn=working.timing.ppqn||480;
+ let scale=1;
+ let rescaledFromPpqn:number|null=null;
+ if(options.sourcePpqn!==undefined){
+  if(typeof options.sourcePpqn!=='number'||!Number.isFinite(options.sourcePpqn)||options.sourcePpqn<24||options.sourcePpqn>19200){
+   throw Error('sourcePpqn must be a finite number between 24 and 19200');
+  }
+  scale=targetPpqn/options.sourcePpqn;
+  if(Math.abs(scale-1)>1e-9)rescaledFromPpqn=options.sourcePpqn;
+ }
+ const bpmForSeconds=working.timing.bpm??120;
+ const ticksPerSec=(bpmForSeconds/60)*targetPpqn;
+
+ const rawClean:{tick:number;end:number;pitch:number;velocity:number}[]=[];
+ let skippedInvalid=0;
+ for(const n of options.notes){
+  if(!n||typeof n!=='object'){skippedInvalid++;continue;}
+  let tick:number,end:number;
+  if(typeof n.tick==='number'&&typeof n.end==='number'&&Number.isFinite(n.tick)&&Number.isFinite(n.end)){
+   tick=Math.round(n.tick*scale);
+   end=n.end>n.tick?Math.max(tick+1,Math.round(n.end*scale)):Math.round(n.end*scale);
+  }else if(typeof n.startSec==='number'&&typeof n.endSec==='number'&&Number.isFinite(n.startSec)&&Number.isFinite(n.endSec)){
+   tick=Math.round(n.startSec*ticksPerSec);
+   end=n.endSec>n.startSec?Math.max(tick+1,Math.round(n.endSec*ticksPerSec)):Math.round(n.endSec*ticksPerSec);
+  }else{
+   skippedInvalid++;continue;
+  }
+  if(tick<0||tick>maximumTick||end>maximumTick){
+   throw Error(`Imported note tick (${tick}..${end}) exceeds valid range [0, ${maximumTick}]`);
+  }
+  const pitch=Math.round(Number(n.pitch));
+  const velocity=Math.max(1,Math.min(127,Math.round(Number(n.velocity??96))));
+  if(!Number.isSafeInteger(tick)||!Number.isSafeInteger(end)||end<=tick||!Number.isInteger(pitch)||pitch<0||pitch>127){
+   skippedInvalid++;continue;
+  }
+  rawClean.push({tick,end,pitch,velocity});
+ }
+ if(!rawClean.length)throw Error('No valid MIDI notes remained after validation; track was not modified.');
+
+ rawClean.sort((a,b)=>a.tick-b.tick||a.pitch-b.pitch);
+
+ const incomingByPitch=new Map<number,{tick:number;end:number;pitch:number;velocity:number}[]>();
+ for(const n of rawClean){
+  const arr=incomingByPitch.get(n.pitch)??[];
+  if(arr.length){
+   const prev=arr[arr.length-1];
+   if(n.tick<=prev.tick)continue;
+   if(prev.end>n.tick)prev.end=n.tick;
+  }
+  arr.push({...n});
+  incomingByPitch.set(n.pitch,arr);
+ }
+
+ const track=working.tracks[index];
+ const ch=track.midi_channel||1;
+ const existingByPitch=new Map<number,{tick:number;end:number}[]>();
+ if(options.replace!==true){
+  for(const ex of pairNotes(track,working.timing.end_tick)){
+   if(ex.channel!==ch)continue;
+   const arr=existingByPitch.get(ex.pitch)??[];
+   arr.push({tick:ex.tick,end:ex.end});
+   existingByPitch.set(ex.pitch,arr);
+  }
+  for(const arr of existingByPitch.values())arr.sort((a,b)=>a.tick-b.tick);
+ }
+
+ const clean:{tick:number;end:number;pitch:number;velocity:number}[]=[];
+ for(const [pitch,arr] of incomingByPitch.entries()){
+  const exList=existingByPitch.get(pitch)??[];
+  for(const item of arr){
+   let t0=item.tick,t1=item.end;
+   let dropped=false;
+   for(const ex of exList){
+    if(ex.end<=t0)continue;
+    if(ex.tick>=t1)break;
+    if(ex.tick<=t0&&ex.end>=t1){dropped=true;break;}
+    if(ex.tick<=t0&&ex.end<t1){t0=ex.end;}
+    else if(ex.tick>t0){t1=Math.min(t1,ex.tick);}
+    if(t1<=t0){dropped=true;break;}
+   }
+   if(!dropped&&t1>t0)clean.push({tick:t0,end:t1,pitch,velocity:item.velocity});
+  }
+ }
+ clean.sort((a,b)=>a.tick-b.tick||a.pitch-b.pitch);
+ if(!clean.length)throw Error('All imported notes overlapped existing same-pitch notes or were invalid; track was not modified.');
+
+ const baseEvents:MidiEvent[]=(options.replace===true
+  ?track.events.filter(e=>![8,9].includes((e.status??0)>>4))
+  :track.events
+ ).map(e=>({...e}));
+ let order=baseEvents.reduce((m,e)=>Math.max(m,e.order),0)+1;
+ let maxEnd=working.timing.end_tick;
+ for(const n of clean){
+  const ref=track.clipRefs?.find(r=>n.tick>=r.start&&n.tick<r.start+(working.clips?.find(c=>c.id===r.clipId)?.length??0))?.id;
+  const owner=ref?{clipRef:ref}:{};
+  baseEvents.push({...owner,kind:'midi',tick:n.tick,order:order++,status:0x90|(ch-1),channel:ch,data:[n.pitch,n.velocity]});
+  baseEvents.push({...owner,kind:'midi',tick:n.end,order:-1,status:0x80|(ch-1),channel:ch,data:[n.pitch,0]});
+  if(n.end>maxEnd)maxEnd=n.end;
+ }
+ if(baseEvents.length>200000)throw Error('Track event limit exceeded (max 200000 events)');
+ baseEvents.sort((a,b)=>a.tick-b.tick||a.order-b.order);
+ baseEvents.forEach((e,i)=>{e.order=i;});
+
+ const nextRaw:Project={
+  ...working,
+  timing:{...working.timing,end_tick:Math.min(maximumTick,Math.max(working.timing.end_tick,maxEnd))},
+  tracks:working.tracks.map((t,i)=>i===index?{...t,events:baseEvents}:t),
+ };
+ const propagated=propagateClips(working,nextRaw,index);
+ validateClips(propagated);
+ return {project:propagated,importedNotes:clean.length,skippedInvalid,rescaledFromPpqn};
 }

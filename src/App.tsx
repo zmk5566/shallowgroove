@@ -12,6 +12,7 @@ import {searchEffects,resolveEffect} from './assistant/effect-catalog';
 import {listUserPatches,type LibraryEntry} from './model/user-library';
 import {DaisyBellNotes,daisyBellNotes} from './components/DaisyBellNotes';
 import {DeepSeekSettings} from './components/DeepSeekSettings';
+import {ComputeSettings} from './components/ComputeSettings';
 import {GridMenu} from './components/GridMenu';
 import type {Grid,Division} from './model/arrangement-grid';
 import {clipCommand,workspaceInventory} from './assistant/clip-workspace';
@@ -42,7 +43,7 @@ import type {AudioAsset} from './model/project';
 import {isTempoTarget} from './model/project';
 import {bpmAtTick,withTempo,retimePosition,MIN_BPM,MAX_BPM} from './model/tempo';
 import {PianoRoll} from './components/PianoRoll';
-import {inspectNotes,editNotes,transposeNotes,noteEditBar,type NoteEdit,type NoteTranspose} from './model/notes';
+import {inspectNotes,editNotes,transposeNotes,noteEditBar,bulkImportNotes,type NoteEdit,type NoteTranspose} from './model/notes';
 import {version as appVersion} from '../package.json';
 import {rememberParameter,type ParameterRef,type ParameterEdit} from './model/parameter-focus';
 import {StudioSidebar} from './components/StudioSidebar';
@@ -56,7 +57,7 @@ import {AutomationEditor,type AutomationOption} from './components/AutomationEdi
 import {secondsToTick,normalize,validateAutomation,type AutomationLane} from './model/automation';
 import {STAGE_CONTROLS,evaluateStageAutomation} from './model/stage-automation';
 import {retainEngine} from './audio/engine-lifetime';
-import {History,canCapture,capture,hydrate,packFile,describeEdit,type Session} from './model/session';
+import {History,canCapture,capture,hydrate,packFile,describeEdit,validateSession,type Session} from './model/session';
 import {useCallback,useEffect,useEffectEvent,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ComponentProps} from 'react';
 import {AudioEngine,defaultCode,type Control} from './audio/engine';
 import {tickToSeconds,type Project,type Track} from './model/project';
@@ -1199,10 +1200,62 @@ export default function App(){
   if(generation.current!==expectedGeneration)throw Error('The project changed.');
   if(command.action==='add_track'&&command.trackType==='audio')return changeAudio('assistant','Add audio track',next=>appendAudioTrack(next,command.name??'Audio').id);
   if(command.action==='import_audio'){
-   if(!attachedAudio)throw Error('Attach the audio file to this message');
+   if(!attachedAudio)throw Error('Attach the audio file to this message or supply remoteArtifactId');
    const target=command.channel?resolveChannelTarget(selection.channel,command.channel,project?.tracks.map(t=>t.id)??[]):null;
    if(target!==null&&typeof target!=='number')throw Error('Provide an audio track');
-   return importAudio([attachedAudio],target===null?null:project!.tracks[target].id,command.startTick??0,'assistant');
+   const named=command.name?.trim()?{...attachedAudio,name:command.name.trim()}:attachedAudio;
+   return importAudio([named],target===null?null:project!.tracks[target].id,command.startTick??0,'assistant');
+  }
+  if(command.action==='import_midi_notes'){
+   if(!project||busy||operationBusy.current||historyLock.current)throw Error('Project is busy');
+   if(!Array.isArray(command.notes)||!command.notes.length)throw Error('Provide a non-empty notes array');
+   operationBusy.current=true;
+   try{
+    checkpoint(undefined,true);if(!ready)await initializeAudio();setBusy(true);
+    const before=capture(engine.current,engine.current.project!),next=structuredClone(before);
+    let targetIdx:number;
+    if(command.channel!==undefined){
+     const resolved=resolveChannelTarget(selection.channel,command.channel,next.project.tracks.map(t=>t.id));
+     if(typeof resolved!=='number'||next.project.tracks[resolved]?.kind==='audio')throw Error('Select a synth track for import_midi_notes');
+     targetIdx=resolved;
+    }else{
+     if(next.project.tracks.length>=64)throw Error('Track limit: 64');
+     const track:Track={id:crypto.randomUUID(),name:command.name?.trim()||'Imported Synth',user_named:true,midi_channel:1,events:[],gain:1,pan:0,mute:false,solo:false};
+     targetIdx=next.project.tracks.length;
+     next.project.tracks.push(track);
+     next.voices.push({code:command.faustCode?.trim()||defaultCode,values:{},trim:1,basePan:0});
+     next.chains.splice(targetIdx,0,[]);next.sends.push({delay:0,reverb:0});
+    }
+    if(command.faustCode?.trim()){
+     next.voices[targetIdx]={code:command.faustCode.trim(),values:{},trim:1,basePan:next.voices[targetIdx]?.basePan??0};
+    }
+    const imported=bulkImportNotes(next.project,targetIdx,{
+     notes:command.notes,
+     replace:command.replace,
+     sourcePpqn:command.sourcePpqn,
+     bpm:command.bpm,
+    });
+    next.project=imported.project;
+    validateSession(next);
+    const track=next.project.tracks[targetIdx];
+    await restore(next,targetIdx);
+    history.current.push(before,next,`导入 MIDI / Import MIDI · ${track.name} (+${imported.importedNotes})`,'assistant');
+    baseline.current=capture(engine.current,engine.current.project!);renderHistory(n=>n+1);
+    return {
+     selection:{channel:targetIdx,device:command.faustCode?.trim()?'instrument':'channel'},
+     result:{
+      trackId:track.id,
+      channel:targetIdx+1,
+      name:track.name,
+      importedNotes:imported.importedNotes,
+      skippedInvalid:imported.skippedInvalid,
+      rescaledFromPpqn:imported.rescaledFromPpqn,
+      projectPpqn:next.project.timing.ppqn,
+      faustApplied:Boolean(command.faustCode?.trim()),
+      bpm:next.project.timing.bpm??engine.current.bpm,
+     },
+    };
+   }finally{setBusy(false);operationBusy.current=false;}
   }
   if(command.action==='edit_audio'){
    const target=resolveChannelTarget(selection.channel,command.channel,project?.tracks.map(t=>t.id)??[]);
@@ -1447,7 +1500,7 @@ export default function App(){
  const displayProject=useMemo(()=>project?({...project,tracks:project.tracks.map(t=>({...t,name:t.user_named?t.name:localize(descriptions?.tracks.find(d=>d.id===t.id)?.name,locale,t.name)}))}):null,[project,descriptions,locale]);
  const fileInput=<input ref={importInput} type="file" accept=".json,.zip,application/zip" hidden onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void importProject(file);}}/>;
  const saveStatus=({example:locale==='zh-CN'?'Example · 保存创建副本':'Example · Save a copy',new:locale==='zh-CN'?'新项目 · 尚未保存':'New · Not saved',unsaved:locale==='zh-CN'?'有未保存的修改':'Unsaved changes','saved-folder':locale==='zh-CN'?'已保存到本地文件夹':'Saved to local folder','saved-browser':locale==='zh-CN'?'已保存到此浏览器':'Saved in this browser',opened:locale==='zh-CN'?'项目已打开':'Project opened',recovered:locale==='zh-CN'?'已恢复草稿 · 尚未保存':'Draft recovered · Not saved'} as Record<string,string>)[library.state.status]??'';
- if(library.state.home||!project||!displayProject)return <><ProjectWelcome settings={<DeepSeekSettings zh={locale==='zh-CN'} welcome/>} state={{...library.state,error:library.state.error||error}} locale={locale} onLocale={setLocale} version={appVersion} desktop={!!window.shallowgrooveDesktop} onExample={id=>projectAction(()=>library.manager.openExample(id))} onNew={()=>projectAction(()=>library.manager.newProject())} onRecent={id=>projectAction(()=>library.manager.openRecent(id))} onClone={()=>cloneDialog.current?.showModal()} onFolder={()=>projectAction(()=>library.manager.openFolder())} onImport={()=>importInput.current?.click()} onRecover={()=>projectAction(()=>library.manager.recover())} onDiscardDraft={()=>projectAction(()=>library.manager.discardDraft())}/>{fileInput}{library.dialog}<dialog ref={cloneDialog} className="versions-dialog"><form onSubmit={e=>{e.preventDefault();cloneDialog.current?.close();projectAction(async()=>{const value=await window.shallowgrooveDesktop!.projectClone(cloneUrl);if(value)await library.manager.openRecent(value.record.id);});}}><label>{locale==='zh-CN'?'远端 Git 地址':'Remote Git URL'} <input required type="url" value={cloneUrl} placeholder="https://…" onChange={e=>setCloneUrl(e.target.value)}/></label><button>{locale==='zh-CN'?'打开':'Open'}</button><button type="button" onClick={()=>cloneDialog.current?.close()}>×</button></form></dialog></>;
+ if(library.state.home||!project||!displayProject)return <><ProjectWelcome settings={<><DeepSeekSettings zh={locale==='zh-CN'} welcome/><ComputeSettings zh={locale==='zh-CN'} welcome/></>} state={{...library.state,error:library.state.error||error}} locale={locale} onLocale={setLocale} version={appVersion} desktop={!!window.shallowgrooveDesktop} onExample={id=>projectAction(()=>library.manager.openExample(id))} onNew={()=>projectAction(()=>library.manager.newProject())} onRecent={id=>projectAction(()=>library.manager.openRecent(id))} onClone={()=>cloneDialog.current?.showModal()} onFolder={()=>projectAction(()=>library.manager.openFolder())} onImport={()=>importInput.current?.click()} onRecover={()=>projectAction(()=>library.manager.recover())} onDiscardDraft={()=>projectAction(()=>library.manager.discardDraft())}/>{fileInput}{library.dialog}<dialog ref={cloneDialog} className="versions-dialog"><form onSubmit={e=>{e.preventDefault();cloneDialog.current?.close();projectAction(async()=>{const value=await window.shallowgrooveDesktop!.projectClone(cloneUrl);if(value)await library.manager.openRecent(value.record.id);});}}><label>{locale==='zh-CN'?'远端 Git 地址':'Remote Git URL'} <input required type="url" value={cloneUrl} placeholder="https://…" onChange={e=>setCloneUrl(e.target.value)}/></label><button>{locale==='zh-CN'?'打开':'Open'}</button><button type="button" onClick={()=>cloneDialog.current?.close()}>×</button></form></dialog></>;
  const assistantTarget={channel:selected,device:selectedDevice};
  const targetLabel=describeSelection(assistantTarget).label;
  const trackIndex=typeof selected==='number'?selected:0;
